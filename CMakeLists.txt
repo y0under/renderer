@@ -84,9 +84,8 @@ if (BUILD_TESTING)
       ENVIRONMENT "VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
   endif()
 
-  add_executable(frame_test tests/FrameTest.cc src/scene/Frame.cc)
-  target_include_directories(frame_test PRIVATE src)
-  target_link_libraries(frame_test PRIVATE glm::glm)
+  add_executable(frame_test tests/FrameTest.cc)
+  target_link_libraries(frame_test PRIVATE renderer_core)
   add_test(NAME submitted_scene COMMAND frame_test)
 
   add_executable(sequence_test tests/SequenceTest.cc)
