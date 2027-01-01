@@ -1,7 +1,13 @@
+BUILD_DIR ?= build
+
+.PHONY: build run test
+
 build:
-	cmake -S . -B build
-	cmake --build build
+	cmake -S . -B "$(BUILD_DIR)"
+	cmake --build "$(BUILD_DIR)"
 
-run:
-	./build/app
+run: build
+	"$(BUILD_DIR)/app" $(if $(MODEL),"$(MODEL)")
 
+test: build
+	ctest --test-dir "$(BUILD_DIR)" --output-on-failure
