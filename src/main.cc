@@ -1,5 +1,6 @@
 #include "gfx/GlfwVulkan.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -16,6 +17,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 namespace {
 
@@ -96,6 +98,23 @@ float update_scale(GLFWwindow* window, float dt, float scale) {
   return scale;
 }
 
+// Match the default cube's center and longest side without changing OBJ coordinates.
+glm::mat4 fit_model(assets::ObjIndexedMesh const& mesh) {
+  auto lo = glm::make_vec3(mesh.vertices.front().pos);
+  auto hi = lo;
+  for (auto const& vertex : mesh.vertices) {
+    auto const p = glm::make_vec3(vertex.pos);
+    lo = glm::min(lo, p);
+    hi = glm::max(hi, p);
+  }
+
+  auto const size = hi - lo;
+  float const longest = std::max({size.x, size.y, size.z});
+  float const scale = longest > 0.0f ? 2.0f / longest : 1.0f;
+  auto const fit = glm::scale(glm::mat4(1.0f), glm::vec3(scale));
+  return glm::translate(fit, -0.5f * (lo + hi));
+}
+
 glm::mat4 make_model_matrix(float yaw, float pitch, float scale) {
   glm::mat4 model(1.0f);
 
@@ -114,6 +133,7 @@ struct RenderSession {
   gfx::Renderer rd{};
   gfx::Mesh mesh{};
   math::Camera cam{};
+  glm::mat4 fit{1.0f};
 
   ~RenderSession() {
     // Renderer waits for the GPU before we release any referenced buffers.
@@ -125,7 +145,10 @@ struct RenderSession {
     // Context is destroyed last, while the GLFW window is still alive.
   }
 
-  void init(GLFWwindow* window) {
+  void init(GLFWwindow* window, char const* model_path) {
+    auto const om = assets::ObjLoader::load(model_path);
+    fit = fit_model(om);
+
     gfx::ContextCreateInfo ci{};
     ci.enable_validation = true;
     ci.enable_debug_utils = true;
@@ -136,8 +159,6 @@ struct RenderSession {
 
     pl.init(ctx, sc, depth.format(), shader_vert_path(), shader_frag_path());
     rd.init(ctx, sc, pl, depth);
-
-    assets::ObjIndexedMesh const om = assets::ObjLoader::load("assets/model.obj");
 
     std::vector<gfx::Vertex> verts;
     verts.reserve(om.vertices.size());
@@ -178,7 +199,7 @@ struct RenderSession {
       update_angles(window, dt, yaw, pitch);
       scale = update_scale(window, dt, scale);
 
-      glm::mat4 const model = make_model_matrix(yaw, pitch, scale);
+      glm::mat4 const model = make_model_matrix(yaw, pitch, scale) * fit;
       (void)rd.draw_frame(ctx, window, sc, pl, mesh, cam, model, depth);
     }
   }
@@ -186,7 +207,11 @@ struct RenderSession {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc > 2) {
+    std::fprintf(stderr, "Usage: %s [model.obj]\n", argv[0]);
+    return EXIT_FAILURE;
+  }
   set_glfw_callbacks();
 
 #if GLFW_VERSION_MAJOR > 3 || (GLFW_VERSION_MAJOR == 3 && GLFW_VERSION_MINOR >= 4)
@@ -209,7 +234,7 @@ int main() {
   int result = EXIT_SUCCESS;
   try {
     RenderSession session{};
-    session.init(window);
+    session.init(window, argc == 2 ? argv[1] : "assets/model.obj");
     session.run(window);
   } catch (std::exception const& e) {
     std::fprintf(stderr, "Renderer failed: %s\n", e.what());
