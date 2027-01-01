@@ -6,9 +6,10 @@
 
 namespace gfx {
 
-// Values sent to display.frag and bound to keys 1 through 6.
-enum class View : uint32_t { color, normal, motion, id, depth, validity };
-inline constexpr std::array<std::string_view, 6> view_names{
-    "color", "normal", "motion", "id", "depth", "validity"};
+enum class Method { geometry, copy };
+// Values sent to display.frag. The first six views are available in every scene.
+enum class View : uint32_t { color, normal, motion, id, depth, validity, copy };
+inline constexpr std::array<std::string_view, 7> view_names{
+    "color", "normal", "motion", "id", "depth", "validity", "copy"};
 
 } // namespace gfx

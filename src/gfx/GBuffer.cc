@@ -36,12 +36,12 @@ GBuffer::Formats GBuffer::choose_formats(Context const& ctx, VkExtent2D extent) 
                l.maxPerStageDescriptorSamplers, l.maxPerStageDescriptorSampledImages,
                l.maxComputeWorkGroupSize[0], l.maxComputeWorkGroupSize[1], l.maxComputeWorkGroupSize[2],
                l.maxComputeWorkGroupInvocations);
-  if (l.maxColorAttachments < depth || l.maxPerStageDescriptorSamplers < count ||
-      l.maxPerStageDescriptorSampledImages < count) {
-    throw std::runtime_error("G-buffer requires four color attachments and five sampled images");
+  Formats f{};
+  if (l.maxColorAttachments < f.colors.size() || l.maxPerStageDescriptorSamplers < count + 1 ||
+      l.maxPerStageDescriptorSampledImages < count + 1) {
+    throw std::runtime_error("Display requires four color attachments and six sampled images");
   }
 
-  Formats f{};
   f.colors[color] = f.colors[normal] = Image::choose_format(ctx, extent, color_usage,
       {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT});
   f.colors[motion] = Image::choose_format(ctx, extent, color_usage, {VK_FORMAT_R32G32_SFLOAT});

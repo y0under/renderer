@@ -33,7 +33,8 @@ void vk_check(VkResult r, char const* what) {
 Renderer::~Renderer() {
 }
 
-void Renderer::init(Context const& ctx, Swapchain const& sc, bool use_gbuffer) {
+void Renderer::init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method) {
+  method_ = method;
   use_gbuffer_ = use_gbuffer;
   create_command_pool(ctx);
   allocate_command_buffers(ctx, kMaxFramesInFlight);
@@ -148,6 +149,18 @@ void Renderer::destroy_sync(Context const& ctx) {
   image_available_.clear();
 }
 
+void Renderer::bind_display(Context const& ctx, uint32_t slot, uint32_t binding, Image const& image) {
+  VkDescriptorImageInfo info{sampler_, image.view(), image.read_layout()};
+  VkWriteDescriptorSet write{};
+  write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  write.dstSet = display_sets_.at(slot);
+  write.dstBinding = binding;
+  write.descriptorCount = 1;
+  write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  write.pImageInfo = &info;
+  vkUpdateDescriptorSets(ctx.device(), 1, &write, 0, nullptr);
+}
+
 void Renderer::create_display_sets(Context const& ctx) {
   VkSamplerCreateInfo ci{};
   ci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -156,22 +169,17 @@ void Renderer::create_display_sets(Context const& ctx) {
   ci.addressModeU = ci.addressModeV = ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   vk_check(vkCreateSampler(ctx.device(), &ci, nullptr, &sampler_), "vkCreateSampler(display)");
 
+  oil_.init(ctx, geometry_, kMaxFramesInFlight, sampler_, method_);
   display_sets_.init(ctx, kMaxFramesInFlight, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                     GBuffer::count, VK_SHADER_STAGE_FRAGMENT_BIT);
+                     GBuffer::count + 1, VK_SHADER_STAGE_FRAGMENT_BIT);
   for (uint32_t slot = 0; slot < kMaxFramesInFlight; ++slot) {
     auto const& target = geometry_.targets(slot);
     for (uint32_t binding = 0; binding < GBuffer::count; ++binding) {
       auto const a = static_cast<GBuffer::Attachment>(binding);
-      VkDescriptorImageInfo info{sampler_, target.image(a).view(), GBuffer::read_layout(a)};
-      VkWriteDescriptorSet write{};
-      write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-      write.dstSet = display_sets_.at(slot);
-      write.dstBinding = binding;
-      write.descriptorCount = 1;
-      write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-      write.pImageInfo = &info;
-      vkUpdateDescriptorSets(ctx.device(), 1, &write, 0, nullptr);
+      bind_display(ctx, slot, binding, target.image(a));
     }
+    bind_display(ctx, slot, GBuffer::count, method_ == Method::geometry ?
+                 target.image(GBuffer::color) : oil_.image(slot, OilPass::result));
   }
 }
 
@@ -199,6 +207,7 @@ void Renderer::destroy_targets(Context const& ctx) {
   framebuffers_.clear();
   output_.shutdown(ctx);
   display_sets_.shutdown(ctx);
+  oil_.shutdown(ctx);
   vkDestroySampler(ctx.device(), sampler_, nullptr);
   sampler_ = VK_NULL_HANDLE;
   geometry_.shutdown(ctx);
@@ -215,6 +224,7 @@ void Renderer::record_command_buffer(Context const& ctx, VkCommandBuffer cb, Swa
   auto const layout = output_.pipeline_layout();
   if (use_gbuffer_) {
     geometry_.record(ctx, cb, frame_index_, meshes, frame, history_.previous(frame));
+    oil_.record(cb, frame_index_);
     auto const set = display_sets_.at(frame_index_);
     output_.begin(cb, fb, sc.extent(), std::array{VkClearValue{}});
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, nullptr);

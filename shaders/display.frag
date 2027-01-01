@@ -7,11 +7,13 @@ layout(set = 0, binding = 1) uniform sampler2D normalMap;
 layout(set = 0, binding = 2) uniform sampler2D motionMap;
 layout(set = 0, binding = 3) uniform usampler2D idMap;
 layout(set = 0, binding = 4) uniform sampler2D depthMap;
+layout(set = 0, binding = 5) uniform sampler2D processedMap;
 layout(push_constant) uniform Display { uint view; } display;
 layout(location = 0) out vec4 outColor;
 
 vec3 inspectPixel(ivec2 p) {
     if (display.view == 0u) return texelFetch(colorMap, p, 0).rgb;
+    if (display.view == 6u) return texelFetch(processedMap, p, 0).rgb;
     uint id = texelFetch(idMap, p, 0).r;
     if (id == 0u) return vec3(0.0);
     if (display.view == 1u) return texelFetch(normalMap, p, 0).xyz * 0.5 + 0.5;

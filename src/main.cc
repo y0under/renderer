@@ -158,7 +158,7 @@ struct RenderSession {
 
     sc.init(ctx, window);
     bool const replay = options.sequence.id != scene::SceneId::preview;
-    rd.init(ctx, sc, replay);
+    rd.init(ctx, sc, replay, options.view == gfx::View::copy ? gfx::Method::copy : gfx::Method::geometry);
     if (replay) {
       meshes.quad.init_quad(ctx, ctx.uploader());
       auto const& seq = options.sequence;
@@ -229,7 +229,7 @@ struct RenderSession {
         frame.vp = cam.view_projection(aspect);
         frame.objects.push_back({1, scene::Shape::model, make_model_matrix(yaw, pitch, scale) * fit.transform});
       } else {
-        for (size_t i = 0; i < gfx::view_names.size(); ++i) {
+        for (size_t i = 0; i < 6; ++i) {
           if (glfwGetKey(window, GLFW_KEY_1 + int(i)) == GLFW_PRESS) view = static_cast<gfx::View>(i);
         }
         next_camera = update_camera(window, camera);
@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
     std::fprintf(help ? stdout : stderr,
         "Usage: %s [--mode quality|performance] [--frames N] [scene options] [--] [model.obj]\n"
         "Scene options: --scene S0..S5 [--start-frame 0..599] [--seed N]\n"
-        "               [--view color|normal|motion|id|depth|validity]\n"
+        "               [--view color|normal|motion|id|depth|validity|copy]\n"
         "               [--no-board (S4)] [--light-frame N --cut-frame N (S5)]\n", argv[0]);
     return help ? EXIT_SUCCESS : EXIT_FAILURE;
   }

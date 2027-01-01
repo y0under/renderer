@@ -127,7 +127,7 @@ void Pipeline::init(Context const& ctx, Pass pass, std::span<VkFormat const> col
   subpass.pDepthStencilAttachment = has_depth ? &depth_ref : nullptr;
 
   // Preview shares depth between submissions. Offscreen attachments belong to a
-  // fenced slot and must be visible to texture reads in the display pass.
+  // fenced slot and must be visible to compute and display texture reads.
   VkPipelineStageFlags const writes = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
       VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
   VkSubpassDependency deps[2]{};
@@ -143,6 +143,7 @@ void Pipeline::init(Context const& ctx, Pass pass, std::span<VkFormat const> col
   deps[1].srcStageMask = writes;
   deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
   deps[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  if (ctx.graphics_supports_compute()) deps[1].dstStageMask |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
   deps[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 
   VkRenderPassCreateInfo rpci{};

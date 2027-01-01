@@ -7,6 +7,7 @@
 
 #include "gfx/Depth.h"
 #include "gfx/GeometryPass.h"
+#include "gfx/OilPass.h"
 #include "gfx/View.h"
 #include "scene/Frame.h"
 
@@ -34,7 +35,7 @@ public:
 
   std::uint64_t submitted_count() const { return history_.submitted_count(); }
 
-  void init(Context const& ctx, Swapchain const& sc, bool use_gbuffer);
+  void init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method);
   void shutdown(Context const& ctx) noexcept;
 
   // Handle either recreation request before drawing again, once the window is drawable.
@@ -53,6 +54,7 @@ private:
 
   void create_targets(Context const& ctx, Swapchain const& sc);
   void create_display_sets(Context const& ctx);
+  void bind_display(Context const& ctx, uint32_t slot, uint32_t binding, Image const& image);
   void destroy_targets(Context const& ctx);
 
   void record_command_buffer(Context const& ctx, VkCommandBuffer cb, Swapchain const& sc,
@@ -67,6 +69,8 @@ private:
   bool use_gbuffer_ = false;
   Depth preview_depth_;
   GeometryPass geometry_;
+  Method method_ = Method::geometry;
+  OilPass oil_;
   DescriptorSets display_sets_;
   VkSampler sampler_ = VK_NULL_HANDLE;
   Pipeline output_;

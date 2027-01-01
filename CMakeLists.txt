@@ -20,6 +20,7 @@ add_library(renderer_core STATIC
   src/gfx/GeometryPass.cc
   src/gfx/Image.cc
   src/gfx/Mesh.cc
+  src/gfx/OilPass.cc
   src/gfx/Pipeline.cc
   src/gfx/Renderer.cc
   src/gfx/SceneUniforms.cc
@@ -81,7 +82,9 @@ if (BUILD_TESTING)
     add_test(NAME gbuffer_projection COMMAND gbuffer_test)
     add_test(NAME gbuffer_display COMMAND app --scene S5 --view validity
       --light-frame 2 --cut-frame 4 --frames 8 "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
-    set_tests_properties(gbuffer_projection gbuffer_display PROPERTIES LABELS gpu TIMEOUT 60
+    add_test(NAME compute_copy COMMAND app --scene S1 --view copy --frames 5
+      "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
+    set_tests_properties(gbuffer_projection gbuffer_display compute_copy PROPERTIES LABELS gpu TIMEOUT 60
       FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-|VULKAN .error."
       ENVIRONMENT "VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
   endif()
