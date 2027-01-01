@@ -10,7 +10,7 @@ namespace scene {
 
 enum class SceneId { preview, S0, S1, S2, S3, S4, S5 };
 enum class Shape { model, quad };
-enum class Surface : std::uint32_t { shaded, uniform, pattern };
+enum class Surface : std::uint32_t { shaded, uniform, pattern, checker };
 
 struct Material {
   glm::vec3 color{1.0f};

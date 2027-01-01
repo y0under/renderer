@@ -16,6 +16,7 @@ add_executable(app
   src/gfx/Depth.cc
   src/gfx/DescriptorSets.cc
   src/gfx/GBuffer.cc
+  src/gfx/GeometryPass.cc
   src/gfx/Image.cc
   src/gfx/Mesh.cc
   src/gfx/Pipeline.cc
@@ -55,7 +56,7 @@ set(SHADER_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
 set(SHADER_BIN_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders/compiled)
 file(MAKE_DIRECTORY ${SHADER_BIN_DIR})
 
-set(SHADERS mesh.vert mesh.frag)
+set(SHADERS mesh.vert mesh.frag geometry.vert geometry.frag)
 foreach(shader IN LISTS SHADERS)
   set(output "${SHADER_BIN_DIR}/${shader}.spv")
   add_custom_command(OUTPUT "${output}"
