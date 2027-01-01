@@ -39,6 +39,7 @@ public:
 
   uint32_t graphics_queue_family() const { return graphics_queue_family_; }
   uint32_t present_queue_family() const { return present_queue_family_; }
+  bool graphics_supports_compute() const { return graphics_supports_compute_; }
 
   Upload& uploader() { return *upload_; }
   Upload const& uploader() const { return *upload_; }
@@ -48,7 +49,7 @@ private:
   void setup_debug(ContextCreateInfo const& info);
   void create_surface(GLFWwindow* window);
   void pick_physical_device();
-  void create_device(ContextCreateInfo const& info);
+  void create_device();
 
   void create_uploader();
   void destroy_uploader();
@@ -66,6 +67,7 @@ private:
 
   uint32_t graphics_queue_family_ = UINT32_MAX;
   uint32_t present_queue_family_ = UINT32_MAX;
+  bool graphics_supports_compute_ = false;
 
   Upload* upload_ = nullptr; // owned
 };

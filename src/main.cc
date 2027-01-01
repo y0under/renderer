@@ -1,4 +1,4 @@
-#include <GLFW/glfw3.h>
+#include "gfx/GlfwVulkan.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -189,6 +189,10 @@ struct RenderSession {
 int main() {
   set_glfw_callbacks();
 
+#if GLFW_VERSION_MAJOR > 3 || (GLFW_VERSION_MAJOR == 3 && GLFW_VERSION_MINOR >= 4)
+  // Use the same loader for GLFW surface creation and the Vulkan instance.
+  glfwInitVulkanLoader(vkGetInstanceProcAddr);
+#endif
   if (glfwInit() == GLFW_FALSE) {
     die("glfwInit() failed.");
   }

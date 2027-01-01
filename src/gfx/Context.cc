@@ -101,6 +101,7 @@ VkDebugUtilsMessengerCreateInfoEXT make_debug_messenger_create_info() {
 struct QueueFamilyIndices {
   std::optional<uint32_t> graphics;
   std::optional<uint32_t> present;
+  bool graphics_supports_compute = false;
 
   bool complete() const {
     return graphics.has_value() && present.has_value();
@@ -134,18 +135,25 @@ QueueFamilyIndices find_queue_families(VkPhysicalDevice pd, VkSurfaceKHR surface
   for (uint32_t i = 0; i < count; ++i) {
     auto const& q = props[i];
 
-    if ((q.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0U) {
-      indices.graphics = i;
+    if (q.queueCount == 0) {
+      continue;
     }
 
     VkBool32 present_support = VK_FALSE;
     vk_check(vkGetPhysicalDeviceSurfaceSupportKHR(pd, i, surface, &present_support), "vkGetPhysicalDeviceSurfaceSupportKHR");
 
-    if (present_support == VK_TRUE) {
+    bool const graphics = (q.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0U;
+    bool const compute = (q.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0U;
+    bool const present = present_support == VK_TRUE;
+    if (graphics && (compute || !indices.graphics)) {
+      indices.graphics = i;
+      indices.graphics_supports_compute = compute;
+    }
+    if (present && (!indices.present || indices.graphics == i)) {
       indices.present = i;
     }
 
-    if (indices.complete()) {
+    if (graphics && compute && present) {
       break;
     }
   }
@@ -179,6 +187,7 @@ Context& Context::operator=(Context&& other) noexcept {
   present_queue_ = other.present_queue_;
   graphics_queue_family_ = other.graphics_queue_family_;
   present_queue_family_ = other.present_queue_family_;
+  graphics_supports_compute_ = std::exchange(other.graphics_supports_compute_, false);
   upload_ = other.upload_;
 
   other.instance_ = VK_NULL_HANDLE;
@@ -204,7 +213,7 @@ void Context::init(GLFWwindow* window, ContextCreateInfo const& info) {
   setup_debug(info);
   create_surface(window);
   pick_physical_device();
-  create_device(info);
+  create_device();
 
   // must be after device creation
   create_uploader();
@@ -224,6 +233,7 @@ void Context::shutdown() {
   present_queue_ = VK_NULL_HANDLE;
   graphics_queue_family_ = UINT32_MAX;
   present_queue_family_ = UINT32_MAX;
+  graphics_supports_compute_ = false;
 
   if (surface_ != VK_NULL_HANDLE && instance_ != VK_NULL_HANDLE) {
     vkDestroySurfaceKHR(instance_, surface_, nullptr);
@@ -351,16 +361,25 @@ void Context::pick_physical_device() {
     if (!has_device_extension(pd, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
       continue;
     }
+    // Keep the first graphics-only device as a fallback for the mesh viewer.
+    if (physical_device_ != VK_NULL_HANDLE && !qf.graphics_supports_compute) {
+      continue;
+    }
     physical_device_ = pd;
     graphics_queue_family_ = qf.graphics.value();
     present_queue_family_ = qf.present.value();
-    return;
+    graphics_supports_compute_ = qf.graphics_supports_compute;
+    if (graphics_supports_compute_) {
+      return;
+    }
   }
 
-  fail("No suitable physical device found (need graphics+present and VK_KHR_swapchain)");
+  if (physical_device_ == VK_NULL_HANDLE) {
+    fail("No suitable physical device found (need graphics+present and VK_KHR_swapchain)");
+  }
 }
 
-void Context::create_device(ContextCreateInfo const& info) {
+void Context::create_device() {
   std::vector<char const*> device_exts;
   device_exts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 
@@ -396,12 +415,7 @@ void Context::create_device(ContextCreateInfo const& info) {
   dci.enabledExtensionCount = static_cast<uint32_t>(device_exts.size());
   dci.ppEnabledExtensionNames = device_exts.data();
 
-  if (info.enable_validation) {
-    char const* layers_local[] = {kValidationLayer};
-    dci.enabledLayerCount = 1;
-    dci.ppEnabledLayerNames = layers_local;
-  }
-
+  // Validation layers are enabled on the instance.
   vk_check(vkCreateDevice(physical_device_, &dci, nullptr, &device_), "vkCreateDevice");
 
   vkGetDeviceQueue(device_, graphics_queue_family_, 0, &graphics_queue_);
@@ -410,6 +424,9 @@ void Context::create_device(ContextCreateInfo const& info) {
   VkPhysicalDeviceProperties props{};
   vkGetPhysicalDeviceProperties(physical_device_, &props);
   std::fprintf(stderr, "Selected GPU: %s\n", props.deviceName);
+  std::fprintf(stderr, "Graphics queue family %u: compute %s, present family %u\n",
+               graphics_queue_family_, graphics_supports_compute_ ? "supported" : "unavailable",
+               present_queue_family_);
 }
 
 } // namespace gfx
