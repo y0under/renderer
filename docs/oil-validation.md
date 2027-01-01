@@ -28,21 +28,14 @@ N0 は画素中心と深度を逆 MVP で物体空間に戻し、固定 seed と
 
 ## ビルドと自動試験
 
+同じ試験を再現するには、リポジトリのルートで次を実行する。
+
 ```sh
-for cfg in Debug Release
-do
-  dir="build/oil/verify/$cfg"
-  cmake -S . -B "$dir" -DCMAKE_BUILD_TYPE="$cfg" -DBUILD_TESTING=ON \
-    -DRENDERER_GPU_TESTS=ON -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
-  cmake --build "$dir" --parallel 8
-  ctest --test-dir "$dir" --output-on-failure
-  for shader in "$dir"/shaders/compiled/*.spv
-  do
-    spirv-val --target-env vulkan1.1 "$shader"
-  done
-done
+make verify BUILD_DIR=build/oil JOBS=8
 ```
 
+`build/oil/verify/` 以下に Debug と Release を構成し、両方で GPU を含む CTest と
+`spirv-val --target-env vulkan1.1` を実行する。
 実装コミット `48d9cb9` の新規ビルドで Debug／Release 各13件と、各18本の SPIR-V 検証が成功した。
 GPU テスト無効の既定ビルドは `make test` で7件成功した。
 
@@ -54,14 +47,14 @@ GPU テスト無効の既定ビルドは `make test` で7件成功した。
 ## 保存データの対応
 
 ```sh
-app=build/oil/verify/Release/app
 model=assets/stanford_bunny.obj
-VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
-  "$app" --method B0 --scene S1 --resolution 640x360 --frames 602 \
-  --capture 75 --output build/oil/quality-example "$model"
-"$app" --method B0 --scene S1 --mode performance --resolution 1280x720 \
-  --output build/oil/performance-example "$model"
+make record-quality BUILD_DIR=build/oil/verify MODEL="$model" RESOLUTION=640x360 \
+  FRAMES=602 CAPTURE=75 OUTPUT=build/oil/quality-example
+make benchmark BUILD_DIR=build/oil/verify MODEL="$model" OUTPUT=build/oil/performance-example
 ```
+
+両方とも上の Release ビルドで S1 の B0 を実行する。`record-quality` は同期検証を有効にする。
+例の OBJ はローカルで用意したもの。`MODEL` を省くと同梱の立方体で実行できる。
 
 `submission` は0始まりの送信通番、`frame` は開始番号を加算して600で折り返した番号。
 `run_id` と `submission` で CSV と `captures/<submission>-f<frame>/state.json` を照合する。

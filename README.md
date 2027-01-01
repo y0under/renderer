@@ -9,21 +9,34 @@ WASD で回転、Q / E で拡大・縮小できます。
 CMake 3.25 以上、C++26 対応コンパイラ、GLFW、GLM、Vulkan SDK
 （`glslc` と検証レイヤーを含む）が必要です。macOS では MoltenVK を使います。
 
-リポジトリのルートから実行してください。以下は macOS と Homebrew LLVM の例です。
+以下のコマンドはリポジトリのルートで GNU Make を使って実行します。`make help` で一覧を確認できます。
+各実行・テストコマンドは必要なビルドも行います。
 
 ```sh
-cmake -S . -B build/clang -DCMAKE_BUILD_TYPE=Debug \
-  -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
-make test BUILD_DIR=build/clang
-make run BUILD_DIR=build/clang
+make build-debug
+make test CONFIG=Debug
+make run CONFIG=Debug
 ```
 
-引数を省略すると `assets/model.obj` の立方体を表示します。
+| コマンド | 用途 | 既定のビルド先 |
+|---|---|---|
+| `make` / `make build` | 通常ビルド | `build/` |
+| `make build-debug` | Debug ビルド | `build/Debug/` |
+| `make build-release` | Release ビルド | `build/Release/` |
+| `make run` / `make run-gbuffer` / `make run-oil` | OBJ / G-buffer / 油彩 B0 を表示 | `build/` |
+| `make record-quality` / `make benchmark` | 品質記録 / 性能計測 | `build/Release/` |
+
+`BUILD_DIR` で出力先の基点、`JOBS` で並列ビルド数（既定8）を変更できます。
+通常のビルド・表示・テストに `CONFIG=Debug` または `CONFIG=Release` を付けると、その構成のサブディレクトリを使います。
+macOS で新規に構成する際、`CXX` 未指定で Homebrew の `llvm` があればその `clang++` を使います。
+既存のビルド先では CMake が記憶したコンパイラを使うため、変更する場合は別の `BUILD_DIR` を指定してください。
+
+`make run` は `MODEL` を省略すると `assets/model.obj` の立方体を表示します。
 手元の OBJ を指定すると、モデルの中心を原点に移して表示サイズを揃えます。
 法線がない頂点には、隣接する三角形の面積で重み付けした法線を生成します。
 
 ```sh
-make run BUILD_DIR=build/clang MODEL=assets/stanford_bunny.obj
+make run MODEL=assets/stanford_bunny.obj
 ```
 
 Stanford Bunny は同梱していません。`MODEL` にはローカルのファイルを指定してください。
@@ -31,11 +44,14 @@ Stanford Bunny は同梱していません。`MODEL` にはローカルのファ
 ## シーン再生と G-buffer
 
 ```sh
-make run BUILD_DIR=build/clang SCENE=S1 VIEW=color MODEL=assets/stanford_bunny.obj
-build/clang/app --scene S3 --view motion --start-frame 480 --frames 40
-build/clang/app --scene S4 --no-board --seed 173 --frames 600
-build/clang/app --scene S5 --light-frame 180 --cut-frame 420 --view validity
+make run-gbuffer
+make run-gbuffer SCENE=S3 VIEW=motion START_FRAME=480 FRAMES=40
+make run-gbuffer SCENE=S4 NO_BOARD=1 SEED=173 FRAMES=600
+make run-gbuffer SCENE=S5 LIGHT_FRAME=180 CUT_FRAME=420 VIEW=validity
 ```
+
+`make run-gbuffer` は `make run SCENE=S1` と同じ設定から始まります。
+アプリのオプションは `--start-frame` なら `START_FRAME` のように大文字とアンダースコアで指定します。
 
 | シーン | 入力 |
 |---|---|
@@ -68,11 +84,12 @@ build/clang/app --scene S5 --light-frame 180 --cut-frame 420 --view validity
 ## 油彩表示 B0
 
 ```sh
-make run BUILD_DIR=build/clang SCENE=S1 METHOD=B0 MODEL=assets/stanford_bunny.obj
-build/clang/app --scene S0 --method B0 --brush-width 4 --relief 3 --gloss 0.2
-build/clang/app --scene S2 --view height --resolution 1920x1080
+make run-oil
+make run-oil SCENE=S0 BRUSH_WIDTH=4 RELIEF=3 GLOSS=0.2 PAINT_ANGLE=45
+make run-oil SCENE=S2 VIEW=height RESOLUTION=1920x1080
 ```
 
+`make run-oil` は `make run SCENE=S1 METHOD=B0` と同じ設定から始まります。
 B0 は時間方向の履歴を使わず、現在の色から筆の軸と幅を決め、物体に固定したノイズで絵具の凹凸を作ります。
 通常表示と G-buffer 表示には Compute を使いません。B0 と `--view copy` には Graphics と Compute に対応した同一キューが必要です。
 
@@ -98,16 +115,13 @@ B0 は時間方向の履歴を使わず、現在の色から筆の軸と幅を�
 ## 記録と計測
 
 ```sh
-build/clang/app --scene S1 --method B0 --resolution 1280x720 --frames 120 \
-  --capture 0,60,75 --output build/runs/quality-01 assets/stanford_bunny.obj
-
-cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
-cmake --build build/release --parallel
-build/release/app --scene S1 --method B0 --mode performance --resolution 1280x720 \
-  --output build/runs/performance-01 assets/stanford_bunny.obj
+make record-quality FRAMES=120 CAPTURE=0,60,75
+make benchmark
 ```
 
+どちらも Release の B0 を S1、1280×720 で実行します。`SCENE`、`RESOLUTION`、`MODEL` などを変更できます。
+`record-quality` では同期検証を有効にし、`CAPTURE` を指定したときに画像も保存します。
+`OUTPUT` を省略すると `$(BUILD_DIR)/runs/` 以下にモード名、日時、プロセス ID を付けて保存します。
 B0 の `--output` には実行ごとに新しいディレクトリか空のディレクトリを指定します。
 記録中は手動カメラとキーによる表示切替を止め、既定で600フレームを送信します。
 `--capture` はクリップ内のフレーム番号（0〜599）をカンマ区切りで指定します。
@@ -125,21 +139,25 @@ B0 の `--output` には実行ごとに新しいディレクトリか空のデ�
 `performance` はインスタンス作成前に両方を無効にします。
 
 ```sh
-make run BUILD_DIR=build/clang MODE=performance
-build/clang/app --mode quality assets/model.obj 2>build/clang/validation.log
+make run MODE=performance
+make run MODE=quality MODEL=assets/model.obj
 ```
 
 起動時にモード、検証設定、GPU、キューファミリー、Compute対応を標準エラーに出力します。
 テスト手順と実機での確認結果は[通常表示](docs/validation.md)、[G-buffer](docs/gbuffer-validation.md)、
 [油彩 B0 と計測](docs/oil-validation.md)にまとめています。
 
-通常の `make test` ではウィンドウを開かない7件のテストを実行します。
-Vulkan とウィンドウを使える環境では、次の設定で GPU テストも実行できます。
-Python 3 がある場合は標準ライブラリを使った記録の再現性テストが加わり、計13件になります。
+## 自動テスト
 
-```sh
-cmake -S . -B build/clang -DBUILD_TESTING=ON -DRENDERER_GPU_TESTS=ON
-make test BUILD_DIR=build/clang
-```
+| コマンド | 内容 |
+|---|---|
+| `make test` | 現在の構成で CTest を実行。既定はウィンドウを開かない7件 |
+| `make test-gpu` | GPU テストだけを実行。既定は Debug、`CONFIG=Release` で変更可能 |
+| `make validate-shaders` | `spirv-val` でビルド済みの全シェーダーを Vulkan 1.1 向けに検証 |
+| `make verify` | Debug と Release の両方で CPU・GPU テストとシェーダー検証を実行 |
+
+GPU テストには Vulkan と GLFW が使える画面が必要です。
+Python 3 がある場合は標準ライブラリを使った記録の再現性テストが加わり、GPU 6件、合計13件になります。
+`test-gpu` と `verify` は `$(BUILD_DIR)/verify/` 以下で構成し、通常ビルドの GPU テスト設定を保持します。
 
 油彩化に向けた研究の問いと比較方法は[先行研究と検証範囲](docs/prior-art.md)を参照してください。
