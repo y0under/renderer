@@ -25,7 +25,7 @@ public:
   void init(Context const& ctx, GLFWwindow* window);
   void shutdown(Context const& ctx);
 
-  // Minimal entry point for later: call when framebuffer size changes.
+  // Caller waits for a drawable window and an idle device before releasing framebuffers.
   void recreate(Context const& ctx, GLFWwindow* window);
 
   VkSwapchainKHR handle() const { return swapchain_; }

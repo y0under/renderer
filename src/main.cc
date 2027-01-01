@@ -36,6 +36,13 @@ void set_glfw_callbacks() {
   });
 }
 
+bool drawable(GLFWwindow* window) {
+  int width = 0;
+  int height = 0;
+  glfwGetFramebufferSize(window, &width, &height);
+  return width > 0 && height > 0 && !glfwGetWindowAttrib(window, GLFW_ICONIFIED);
+}
+
 char const* shader_vert_path() {
 #ifdef GFX_SHADER_VERT_PATH
   return GFX_SHADER_VERT_PATH;
@@ -193,8 +200,22 @@ struct RenderSession {
     float scale = 1.0f;
     float prev_time = static_cast<float>(glfwGetTime());
 
-    while (glfwWindowShouldClose(window) == GLFW_FALSE) {
+    bool recreate = false;
+    for (;;) {
       glfwPollEvents();
+      if (glfwWindowShouldClose(window)) {
+        break;
+      }
+      // Some window systems retain a nonzero framebuffer while iconified.
+      if (!drawable(window)) {
+        glfwWaitEvents();
+        prev_time = static_cast<float>(glfwGetTime());
+        continue;
+      }
+      if (recreate) {
+        rd.recreate_swapchain_dependent(ctx, window, sc, pl, depth);
+        recreate = false;
+      }
 
       float const now = static_cast<float>(glfwGetTime());
       float const dt = now - prev_time;
@@ -204,7 +225,12 @@ struct RenderSession {
       scale = update_scale(window, dt, scale);
 
       glm::mat4 const model = make_model_matrix(yaw, pitch, scale) * fit;
-      (void)rd.draw_frame(ctx, window, sc, pl, mesh, cam, model, depth);
+      auto const result = rd.draw_frame(ctx, sc, pl, mesh, cam, model);
+      if (result != gfx::FrameResult::presented) {
+        std::fprintf(stderr, "Swapchain recreation requested %s submit\n",
+                     result == gfx::FrameResult::recreate_before_submit ? "before" : "after");
+        recreate = true;
+      }
     }
   }
 };

@@ -7,8 +7,6 @@
 #include "gfx/Swapchain.h"
 #include "math/Camera.h"
 
-#include <GLFW/glfw3.h>
-
 #include <cstdint>
 #include <cstdio>
 #include <stdexcept>
@@ -293,18 +291,12 @@ void Renderer::recreate_swapchain_dependent(Context const& ctx,
   create_framebuffers(ctx, sc, pl, depth);
 }
 
-bool Renderer::draw_frame(Context const& ctx,
-                          GLFWwindow* window,
-                          Swapchain& sc,
-                          Pipeline const& pl,
-                          Mesh const& mesh,
-                          math::Camera const& cam,
-                          glm::mat4 const& model,
-                          Depth& depth) {
-  if (window == nullptr) {
-    fail("Renderer::draw_frame: window == nullptr");
-  }
-
+FrameResult Renderer::draw_frame(Context const& ctx,
+                                 Swapchain const& sc,
+                                 Pipeline const& pl,
+                                 Mesh const& mesh,
+                                 math::Camera const& cam,
+                                 glm::mat4 const& model) {
   VkFence const fence = in_flight_.at(frame_index_);
   vk_check(vkWaitForFences(ctx.device(), 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
 
@@ -319,8 +311,7 @@ bool Renderer::draw_frame(Context const& ctx,
   );
 
   if (acq == VK_ERROR_OUT_OF_DATE_KHR) {
-    recreate_swapchain_dependent(ctx, window, sc, pl, depth);
-    return false;
+    return FrameResult::recreate_before_submit;
   }
 
   if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR) {
@@ -346,6 +337,7 @@ bool Renderer::draw_frame(Context const& ctx,
   // An out-of-date acquire skips submission and must leave this fence signaled.
   vk_check(vkResetFences(ctx.device(), 1, &fence), "vkResetFences");
   vk_check(vkQueueSubmit(ctx.graphics_queue(), 1, &si, fence), "vkQueueSubmit");
+  frame_index_ = (frame_index_ + 1U) % kMaxFramesInFlight;
 
   VkPresentInfoKHR pi{};
   pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -359,17 +351,14 @@ bool Renderer::draw_frame(Context const& ctx,
   VkResult pres = vkQueuePresentKHR(ctx.present_queue(), &pi);
   if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR ||
       (pres == VK_SUCCESS && acq == VK_SUBOPTIMAL_KHR)) {
-    recreate_swapchain_dependent(ctx, window, sc, pl, depth);
-    frame_index_ = (frame_index_ + 1U) % kMaxFramesInFlight;
-    return false;
+    return FrameResult::recreate_after_submit;
   }
 
   if (pres != VK_SUCCESS) {
     fail(std::string("vkQueuePresentKHR failed: ") + std::to_string(static_cast<int>(pres)));
   }
 
-  frame_index_ = (frame_index_ + 1U) % kMaxFramesInFlight;
-  return true;
+  return FrameResult::presented;
 }
 
 } // namespace gfx

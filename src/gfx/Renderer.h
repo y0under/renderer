@@ -19,6 +19,12 @@ class Pipeline;
 class Mesh;
 class Depth;
 
+enum class FrameResult {
+  presented,
+  recreate_before_submit,
+  recreate_after_submit,
+};
+
 class Renderer {
 public:
   Renderer() = default;
@@ -33,14 +39,19 @@ public:
   void init(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth);
   void shutdown(Context const& ctx) noexcept;
 
-  bool draw_frame(Context const& ctx,
-                  GLFWwindow* window,
-                  Swapchain& sc,
-                  Pipeline const& pl,
-                  Mesh const& mesh,
-                  math::Camera const& cam,
-                  glm::mat4 const& model,
-                  Depth& depth);
+  // Handle either recreation request before drawing again, once the window is drawable.
+  [[nodiscard]] FrameResult draw_frame(Context const& ctx,
+                                       Swapchain const& sc,
+                                       Pipeline const& pl,
+                                       Mesh const& mesh,
+                                       math::Camera const& cam,
+                                       glm::mat4 const& model);
+
+  void recreate_swapchain_dependent(Context const& ctx,
+                                    GLFWwindow* window,
+                                    Swapchain& sc,
+                                    Pipeline const& pl,
+                                    Depth& depth);
 
 private:
   void create_command_pool(Context const& ctx);
@@ -62,13 +73,6 @@ private:
                             math::Camera const& cam,
                             glm::mat4 const& model);
 
-  void recreate_swapchain_dependent(Context const& ctx,
-                                    GLFWwindow* window,
-                                    Swapchain& sc,
-                                    Pipeline const& pl,
-                                    Depth& depth);
-
-private:
   static constexpr std::uint32_t kMaxFramesInFlight = 2;
 
   VkCommandPool command_pool_ = VK_NULL_HANDLE;

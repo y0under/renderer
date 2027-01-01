@@ -172,18 +172,6 @@ void Swapchain::recreate(Context const& ctx, GLFWwindow* window) {
     fail("Swapchain::recreate: window == nullptr");
   }
 
-  // Wait for valid framebuffer size (e.g., after un-minimize).
-  int w = 0;
-  int h = 0;
-  do {
-    glfwGetFramebufferSize(window, &w, &h);
-    if (w <= 0 || h <= 0) {
-      glfwWaitEvents();
-    }
-  } while (w <= 0 || h <= 0);
-
-  vk_check(vkDeviceWaitIdle(ctx.device()), "vkDeviceWaitIdle");
-
   destroy_image_views(ctx);
 
   VkSwapchainKHR old = swapchain_;
