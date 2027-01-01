@@ -16,6 +16,7 @@ add_library(renderer_core STATIC
   src/gfx/Context.cc
   src/gfx/Depth.cc
   src/gfx/DescriptorSets.cc
+  src/gfx/FrameExport.cc
   src/gfx/GBuffer.cc
   src/gfx/GeometryPass.cc
   src/gfx/Image.cc
@@ -74,6 +75,22 @@ endforeach()
 add_custom_target(shaders ALL DEPENDS ${SPIRV_FILES})
 add_dependencies(renderer_core shaders)
 target_compile_definitions(renderer_core PRIVATE GFX_SHADER_DIR="${SHADER_BIN_DIR}")
+
+find_package(Git QUIET)
+if (Git_FOUND)
+  execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --verify HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE RENDERER_REVISION
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  execute_process(COMMAND "${GIT_EXECUTABLE}" symbolic-ref -q HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE RENDERER_REF
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ".git/HEAD" ".git/${RENDERER_REF}")
+  endif()
+endif()
+target_compile_definitions(renderer_core PRIVATE
+  RENDERER_REVISION="${RENDERER_REVISION}" RENDERER_BUILD="$<CONFIG>"
+  RENDERER_PLATFORM="${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_VERSION}" RENDERER_SDK="${Vulkan_VERSION}")
 
 include(CTest)
 if (BUILD_TESTING)

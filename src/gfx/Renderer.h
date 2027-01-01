@@ -36,8 +36,7 @@ public:
 
   std::uint64_t submitted_count() const { return history_.submitted_count(); }
 
-  void init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method, OilSettings settings,
-            RunConfig const& config);
+  void init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method, RunConfig const& config);
   void finish_recording(Context const& ctx);
   void shutdown(Context const& ctx) noexcept;
 

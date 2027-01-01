@@ -34,9 +34,9 @@ Renderer::~Renderer() {
 }
 
 void Renderer::init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method,
-                    OilSettings settings, RunConfig const& config) {
+                    RunConfig const& config) {
   method_ = method;
-  settings_ = settings;
+  settings_ = config.paint;
   use_gbuffer_ = use_gbuffer;
   recorder_.init(ctx, kMaxFramesInFlight, config);
   create_command_pool(ctx);
@@ -268,6 +268,9 @@ void Renderer::record_command_buffer(Context const& ctx, VkCommandBuffer cb, Swa
   vkCmdEndRenderPass(cb);
   stamps.end(cb, Stage::display);
   stamps.end(cb, Stage::total);
+  if (recorder_.enabled()) {
+    recorder_.record(ctx, cb, frame_index_, submitted_count(), frame, geometry_, oil_);
+  }
   vk_check(vkEndCommandBuffer(cb), "vkEndCommandBuffer");
 }
 

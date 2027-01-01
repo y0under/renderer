@@ -54,5 +54,16 @@ int main() {
       parse({"--scene", "S3", "--view", "noise", "--mode", "performance", "--output", "run"})) {
     return 1;
   }
+  auto const wrap = parse({"--scene", "S1", "--view", "oil", "--output", "r", "--capture", "599,0",
+                           "--start-frame", "599", "--frames", "2"});
+  if (!wrap || wrap->capture != std::vector<uint32_t>{599, 0} ||
+      parse({"--scene", "S1", "--method", "B0", "--capture", "0"}) ||
+      parse({"--scene", "S1", "--view", "oil", "--output", "r", "--capture", "0,"}) ||
+      parse({"--scene", "S1", "--view", "oil", "--output", "r", "--capture", "0,0"}) ||
+      parse({"--scene", "S1", "--view", "oil", "--output", "r", "--capture", "600"}) ||
+      parse({"--scene", "S1", "--view", "oil", "--output", "r", "--capture", "3", "--frames", "3"}) ||
+      parse({"--scene", "S1", "--view", "oil", "--output", "r", "--capture", "0", "--mode", "performance"})) {
+    return 1;
+  }
   return 0;
 }

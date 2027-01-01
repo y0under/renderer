@@ -1,6 +1,10 @@
 #pragma once
 
 #include "gfx/Timestamps.h"
+#include "gfx/OilSettings.h"
+#include "gfx/Readback.h"
+#include "gfx/View.h"
+#include "scene/Sequence.h"
 
 #include <chrono>
 #include <filesystem>
@@ -16,6 +20,13 @@ class OilPass;
 struct RunConfig {
   std::filesystem::path directory;
   uint32_t start_frame{};
+  uint32_t frames{};
+  bool performance{};
+  scene::Sequence sequence;
+  View view{};
+  OilSettings paint;
+  std::filesystem::path model;
+  std::vector<uint32_t> capture;
 };
 
 using Clock = std::chrono::steady_clock;
@@ -34,6 +45,8 @@ public:
   bool enabled() const { return !slots_.empty(); }
   Timestamps stamps(uint32_t slot) const { return {pool_, slot * Timestamps::count}; }
 
+  void record(Context const& ctx, VkCommandBuffer cb, uint32_t slot, uint64_t submission,
+              scene::Frame const& frame, GeometryPass const& geometry, OilPass const& oil);
   void submitted(uint32_t slot, uint64_t submission, CpuTimes const& times);
   // The caller waits for the slot fence or for the device to become idle.
   void collect(Context const& ctx, uint32_t slot);
@@ -45,6 +58,9 @@ private:
     bool active{};
     uint64_t submission{};
     CpuTimes times;
+    Readback readback;
+    scene::Frame frame;
+    bool capture{};
   };
   RunConfig config_;
   std::string run_id_;
@@ -54,7 +70,7 @@ private:
   double period_ns_{};
   VkExtent2D extent_{};
   uint64_t memory_bytes_{};
-  std::ofstream timings_, memory_;
+  std::ofstream timings_, memory_, frames_;
 };
 
 } // namespace gfx

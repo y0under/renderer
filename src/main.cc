@@ -158,7 +158,11 @@ struct RenderSession {
 
     sc.init(ctx, window);
     bool const replay = options.sequence.id != scene::SceneId::preview;
-    rd.init(ctx, sc, replay, options.method, options.paint, {options.output, options.start_frame});
+    gfx::RunConfig run{.directory = options.output, .start_frame = options.start_frame,
+                       .frames = options.frames, .performance = options.performance,
+                       .sequence = options.sequence, .view = options.view, .paint = options.paint,
+                       .model = options.model_path, .capture = options.capture};
+    rd.init(ctx, sc, replay, options.method, run);
     if (replay) {
       meshes.quad.init_quad(ctx, ctx.uploader());
       auto const& seq = options.sequence;
@@ -274,7 +278,7 @@ int main(int argc, char** argv) {
         "Scene options: --scene S0..S5 [--start-frame 0..599] [--seed N]\n"
         "               [--no-board (S4)] [--light-frame N --cut-frame N (S5)]\n"
         "               [--method B0] [--brush-width 1..8] [--relief 0..32] [--gloss 0..1] [--paint-angle degrees]\n"
-        "               [--output directory]\n"
+        "               [--output directory [--capture 0,60,180]]\n"
         "               [--view color|normal|motion|id|depth|validity|copy|gradient|tensor|axis|width|confidence|\n"
         "                       noise|height|paint-normal|diffuse|specular|oil]\n", argv[0]);
     return help ? EXIT_SUCCESS : EXIT_FAILURE;

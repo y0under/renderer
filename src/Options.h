@@ -13,6 +13,7 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <vector>
 
 struct Options {
   char const* model_path = "assets/model.obj";
@@ -22,6 +23,7 @@ struct Options {
   gfx::Method method = gfx::Method::geometry;
   gfx::OilSettings paint;
   std::string_view output;
+  std::vector<uint32_t> capture;
   uint32_t start_frame = 0;
   uint32_t frames = 0; // Unlimited unless --frames is supplied.
 };
@@ -58,6 +60,20 @@ inline std::optional<Options> parse_options(std::span<char const* const> args) {
     } else if (arg == "--output") {
       if (value.empty() || value.starts_with("--")) return std::nullopt;
       options.output = value;
+    } else if (arg == "--capture") {
+      auto list = value;
+      for (;;) {
+        auto const comma = list.find(',');
+        auto const field = list.substr(0, comma);
+        uint32_t index{};
+        auto const end = field.data() + field.size();
+        auto const [ptr, ec] = std::from_chars(field.data(), end, index);
+        if (ec != std::errc{} || ptr != end || index >= scene::Sequence::length ||
+            std::ranges::find(options.capture, index) != options.capture.end()) return std::nullopt;
+        options.capture.push_back(index);
+        if (comma == list.npos) break;
+        list.remove_prefix(comma + 1);
+      }
     } else if (arg == "--method") {
       if (value != "B0") return std::nullopt;
       options.method = gfx::Method::oil;
@@ -120,6 +136,10 @@ inline std::optional<Options> parse_options(std::span<char const* const> args) {
   }
   if (options.start_frame >= seq.length || seq.light_frame >= seq.cut_frame || seq.cut_frame >= seq.length) {
     return std::nullopt;
+  }
+  for (auto frame : options.capture) {
+    if (options.output.empty() || options.performance ||
+        (frame + seq.length - options.start_frame) % seq.length >= options.frames) return std::nullopt;
   }
   return options;
 }

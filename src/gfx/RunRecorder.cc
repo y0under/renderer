@@ -3,8 +3,10 @@
 #include "gfx/Check.h"
 #include "gfx/Context.h"
 #include "gfx/OilPass.h"
+#include "gfx/FrameExport.h"
 #include "scene/Sequence.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <iomanip>
 #include <stdexcept>
@@ -12,11 +14,6 @@
 namespace gfx {
 
 namespace {
-
-constexpr std::array<char const*, GBuffer::count> geometry_names{
-    "input", "normal", "motion", "id", "depth"};
-constexpr std::array<char const*, OilPass::map_count> paint_names{
-    "b0", "gradient", "tensor", "attributes", "noise", "height", "lighting"};
 
 void open_file(std::ofstream& stream, std::filesystem::path const& path) {
   stream.exceptions(std::ios::failbit | std::ios::badbit);
@@ -40,6 +37,11 @@ void RunRecorder::init(Context const& ctx, uint32_t slots, RunConfig const& conf
   timings_ << "run_id,submission,frame,slot,width,height,pass,gpu_ms,cpu_ms,available,reason,memory_bytes\n";
   memory_ << "run_id,first_submission,slot,image,width,height,format,logical_bytes,allocated_bytes\n";
 
+  if (!config.performance) {
+    open_file(frames_, config.directory / "frames.csv");
+    frames_ << "run_id,submission,frame,region,object_id,valid_pixels,undefined_axis_fraction,"
+               "mean_width_px,mean_abs_rgb_change\n";
+  }
   uint32_t n{};
   vkGetPhysicalDeviceQueueFamilyProperties(ctx.physical_device(), &n, nullptr);
   std::vector<VkQueueFamilyProperties> queues(n);
@@ -50,6 +52,7 @@ void RunRecorder::init(Context const& ctx, uint32_t slots, RunConfig const& conf
   period_ns_ = props.limits.timestampPeriod;
   std::fprintf(stderr, "[oil] timestampValidBits=%u timestampPeriod=%g ns, TOP_OF_PIPE to BOTTOM_OF_PIPE\n",
                valid_bits_, period_ns_);
+  capture::manifest(ctx, config, run_id_, valid_bits_, period_ns_);
   if (valid_bits_ && period_ns_ > 0) {
     VkQueryPoolCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
@@ -71,14 +74,22 @@ void RunRecorder::targets(GeometryPass const& geometry, OilPass const& oil, uint
               << ',' << extent_.height << ',' << format.name << ',' << bytes << ',' << image.allocation_size() << '\n';
       memory_bytes_ += image.allocation_size();
     };
-    for (uint32_t i = 0; i < GBuffer::count; ++i) {
-      log(geometry_names[i], geometry.targets(slot).image(static_cast<GBuffer::Attachment>(i)));
-    }
-    for (uint32_t i = 0; i < OilPass::map_count; ++i) {
-      log(paint_names[i], oil.image(slot, static_cast<OilPass::Map>(i)));
-    }
+    auto const images = capture::images(geometry, oil, slot);
+    for (size_t i = 0; i < images.size(); ++i) log(capture::names[i], *images[i]);
   }
   memory_.flush();
+}
+
+void RunRecorder::record(Context const& ctx, VkCommandBuffer cb, uint32_t slot, uint64_t submission,
+                         scene::Frame const& frame, GeometryPass const& geometry, OilPass const& oil) {
+  if (config_.performance) return;
+  uint32_t const index = (config_.start_frame + submission) % scene::Sequence::length;
+  auto& pending = slots_.at(slot);
+  pending.frame = frame;
+  pending.capture = std::ranges::find(config_.capture, index) != config_.capture.end();
+  auto const images = capture::images(geometry, oil, slot);
+  auto const count = pending.capture ? images.size() : capture::statistics_planes;
+  pending.readback.record(ctx, cb, std::span(images).first(count));
 }
 
 void RunRecorder::submitted(uint32_t slot, uint64_t submission, CpuTimes const& times) {
@@ -121,16 +132,23 @@ void RunRecorder::collect(Context const& ctx, uint32_t slot) {
   cpu_row("cpu_record", cpu.acquired, cpu.recorded);
   cpu_row("cpu_present", cpu.before_present, cpu.presented);
   cpu_row("cpu_acquire_to_present", cpu.before_acquire, cpu.presented);
+  if (!config_.performance) {
+    auto const pixels = pending.readback.download(ctx);
+    capture::export_frame(config_.directory, frames_, run_id_, pending.submission, frame,
+                          pending.frame, pending.readback, pixels, pending.capture);
+  }
   pending.active = false;
 }
 
 void RunRecorder::flush() {
   if (enabled()) timings_.flush();
+  if (frames_.is_open()) frames_.flush();
 }
 
 void RunRecorder::shutdown(Context const& ctx) {
   vkDestroyQueryPool(ctx.device(), pool_, nullptr);
   pool_ = VK_NULL_HANDLE;
+  for (auto& pending : slots_) pending.readback.shutdown(ctx);
   slots_.clear();
 }
 
