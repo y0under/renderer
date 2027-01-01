@@ -54,6 +54,8 @@ Image& Image::operator=(Image&& other) noexcept {
   view_ = other.view_;
   format_ = other.format_;
   extent_ = other.extent_;
+  allocation_size_ = std::exchange(other.allocation_size_, 0);
+  aspect_ = std::exchange(other.aspect_, 0);
 
   other.image_ = VK_NULL_HANDLE;
   other.memory_ = VK_NULL_HANDLE;
@@ -94,6 +96,7 @@ void Image::init_2d(Context const& ctx,
 
   extent_ = extent;
   format_ = format;
+  aspect_ = aspect;
 
   VkImageCreateInfo ici{};
   ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -116,6 +119,7 @@ void Image::init_2d(Context const& ctx,
   VkMemoryAllocateInfo mai{};
   mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
   mai.allocationSize = req.size;
+  allocation_size_ = req.size;
   mai.memoryTypeIndex = find_memory_type(ctx, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
   vk_check(vkAllocateMemory(ctx.device(), &mai, nullptr, &memory_), "vkAllocateMemory(image)");
@@ -150,6 +154,8 @@ void Image::shutdown(Context const& ctx) {
   }
   format_ = VK_FORMAT_UNDEFINED;
   extent_ = {};
+  allocation_size_ = 0;
+  aspect_ = 0;
 }
 
 } // namespace gfx

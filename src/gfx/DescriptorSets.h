@@ -3,13 +3,14 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace gfx {
 
 class Context;
 
-// One set per frame slot, with consecutive single-element bindings of the same type.
+// One set per frame slot, with consecutive single-element bindings.
 class DescriptorSets {
 public:
   DescriptorSets() = default;
@@ -18,6 +19,8 @@ public:
 
   void init(Context const& ctx, uint32_t slots, VkDescriptorType type,
             uint32_t binding_count, VkShaderStageFlags stages);
+  void init(Context const& ctx, uint32_t slots, std::span<VkDescriptorType const> types,
+            VkShaderStageFlags stages);
   void shutdown(Context const& ctx);
 
   VkDescriptorSetLayout layout() const { return layout_; }

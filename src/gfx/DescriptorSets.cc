@@ -3,26 +3,36 @@
 #include "gfx/Check.h"
 #include "gfx/Context.h"
 
+#include <algorithm>
+
 namespace gfx {
 
 void DescriptorSets::init(Context const& ctx, uint32_t slots, VkDescriptorType type,
                           uint32_t binding_count, VkShaderStageFlags stages) {
-  std::vector<VkDescriptorSetLayoutBinding> bindings(binding_count);
-  for (uint32_t i = 0; i < binding_count; ++i) {
-    bindings[i] = {i, type, 1, stages, nullptr};
+  init(ctx, slots, std::vector<VkDescriptorType>(binding_count, type), stages);
+}
+
+void DescriptorSets::init(Context const& ctx, uint32_t slots, std::span<VkDescriptorType const> types,
+                          VkShaderStageFlags stages) {
+  std::vector<VkDescriptorSetLayoutBinding> bindings(types.size());
+  std::vector<VkDescriptorPoolSize> sizes;
+  for (uint32_t i = 0; i < types.size(); ++i) {
+    bindings[i] = {i, types[i], 1, stages, nullptr};
+    auto existing = std::ranges::find(sizes, types[i], &VkDescriptorPoolSize::type);
+    if (existing == sizes.end()) sizes.push_back({types[i], slots});
+    else existing->descriptorCount += slots;
   }
   VkDescriptorSetLayoutCreateInfo layout{};
   layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-  layout.bindingCount = binding_count;
+  layout.bindingCount = static_cast<uint32_t>(bindings.size());
   layout.pBindings = bindings.data();
   check_result(vkCreateDescriptorSetLayout(ctx.device(), &layout, nullptr, &layout_), "vkCreateDescriptorSetLayout");
 
-  VkDescriptorPoolSize size{type, slots * binding_count};
   VkDescriptorPoolCreateInfo pool{};
   pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
   pool.maxSets = slots;
-  pool.poolSizeCount = 1;
-  pool.pPoolSizes = &size;
+  pool.poolSizeCount = static_cast<uint32_t>(sizes.size());
+  pool.pPoolSizes = sizes.data();
   check_result(vkCreateDescriptorPool(ctx.device(), &pool, nullptr, &pool_), "vkCreateDescriptorPool");
 
   std::vector<VkDescriptorSetLayout> layouts(slots, layout_);

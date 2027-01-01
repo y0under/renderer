@@ -45,12 +45,6 @@ std::vector<std::uint32_t> read_spirv(std::string const& path) {
   return data;
 }
 
-struct ShaderModule {
-  VkDevice device;
-  VkShaderModule handle;
-  ~ShaderModule() { vkDestroyShaderModule(device, handle, nullptr); }
-};
-
 } // namespace
 
 Pipeline::~Pipeline() {
@@ -162,19 +156,18 @@ void Pipeline::init(Context const& ctx, Pass pass, std::span<VkFormat const> col
   vk_check(vkCreateRenderPass(ctx.device(), &rpci, nullptr, &render_pass_), "vkCreateRenderPass");
 
   auto const name = fullscreen ? "display" : (offscreen ? "geometry" : "mesh");
-  auto const base = std::string(GFX_SHADER_DIR) + "/" + name;
-  ShaderModule vert{ctx.device(), create_shader_module(ctx, base + ".vert.spv")};
-  ShaderModule frag{ctx.device(), create_shader_module(ctx, base + ".frag.spv")};
+  ShaderModule vert(ctx, std::string(name) + ".vert");
+  ShaderModule frag(ctx, std::string(name) + ".frag");
 
   VkPipelineShaderStageCreateInfo stages[2]{};
   stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-  stages[0].module = vert.handle;
+  stages[0].module = vert.handle();
   stages[0].pName = "main";
 
   stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-  stages[1].module = frag.handle;
+  stages[1].module = frag.handle();
   stages[1].pName = "main";
 
   VkBool32 const manual_srgb = colors[0] == VK_FORMAT_R8G8B8A8_UNORM || colors[0] == VK_FORMAT_B8G8R8A8_UNORM;
@@ -314,17 +307,19 @@ void Pipeline::shutdown(Context const& ctx) {
   }
 }
 
-VkShaderModule Pipeline::create_shader_module(Context const& ctx, std::string const& path) {
-  auto const code = read_spirv(path);
+ShaderModule::ShaderModule(Context const& ctx, std::string const& filename) : device_(ctx.device()) {
+  auto const code = read_spirv(std::string(GFX_SHADER_DIR) + "/" + filename + ".spv");
 
   VkShaderModuleCreateInfo ci{};
   ci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
   ci.codeSize = code.size() * sizeof(std::uint32_t);
   ci.pCode = code.data();
 
-  VkShaderModule m = VK_NULL_HANDLE;
-  vk_check(vkCreateShaderModule(ctx.device(), &ci, nullptr, &m), "vkCreateShaderModule");
-  return m;
+  vk_check(vkCreateShaderModule(device_, &ci, nullptr, &handle_), "vkCreateShaderModule");
+}
+
+ShaderModule::~ShaderModule() {
+  vkDestroyShaderModule(device_, handle_, nullptr);
 }
 
 } // namespace gfx

@@ -10,6 +10,19 @@ namespace gfx {
 class Context;
 enum class Pass { preview, geometry, display };
 
+class ShaderModule {
+public:
+  ShaderModule(Context const& ctx, std::string const& filename);
+  ~ShaderModule();
+  ShaderModule(ShaderModule const&) = delete;
+  ShaderModule& operator=(ShaderModule const&) = delete;
+  VkShaderModule handle() const { return handle_; }
+
+private:
+  VkDevice device_;
+  VkShaderModule handle_{};
+};
+
 class Pipeline {
 public:
   Pipeline() = default;
@@ -32,9 +45,6 @@ public:
   VkRenderPass render_pass() const { return render_pass_; }
   VkPipeline pipeline() const { return pipeline_; }
   VkPipelineLayout pipeline_layout() const { return pipeline_layout_; }
-
-private:
-  VkShaderModule create_shader_module(Context const& ctx, std::string const& path);
 
 private:
   VkRenderPass render_pass_ = VK_NULL_HANDLE;

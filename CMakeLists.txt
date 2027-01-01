@@ -12,6 +12,7 @@ find_package(Vulkan REQUIRED)
 add_library(renderer_core STATIC
   src/assets/ObjLoader.cc
   src/gfx/Buffer.cc
+  src/gfx/ComputePass.cc
   src/gfx/Context.cc
   src/gfx/Depth.cc
   src/gfx/DescriptorSets.cc
@@ -57,7 +58,8 @@ set(SHADER_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
 set(SHADER_BIN_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders/compiled)
 file(MAKE_DIRECTORY ${SHADER_BIN_DIR})
 
-set(SHADERS mesh.vert mesh.frag geometry.vert geometry.frag display.vert display.frag)
+set(SHADERS mesh.vert mesh.frag geometry.vert geometry.frag display.vert display.frag
+  copy.comp)
 foreach(shader IN LISTS SHADERS)
   set(output "${SHADER_BIN_DIR}/${shader}.spv")
   add_custom_command(OUTPUT "${output}"

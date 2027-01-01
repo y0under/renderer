@@ -35,6 +35,12 @@ public:
   VkImageView view() const { return view_; }
   VkFormat format() const { return format_; }
   VkExtent2D extent() const { return extent_; }
+  VkDeviceSize allocation_size() const { return allocation_size_; }
+  VkImageAspectFlags aspect() const { return aspect_; }
+  VkImageLayout read_layout() const {
+    return aspect_ & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                               : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  }
 
 private:
   VkImage image_ = VK_NULL_HANDLE;
@@ -43,6 +49,8 @@ private:
 
   VkFormat format_ = VK_FORMAT_UNDEFINED;
   VkExtent2D extent_{};
+  VkDeviceSize allocation_size_ = 0;
+  VkImageAspectFlags aspect_ = 0;
 };
 
 } // namespace gfx
