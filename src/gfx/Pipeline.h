@@ -2,12 +2,13 @@
 
 #include <vulkan/vulkan.h>
 
+#include <span>
 #include <string>
 
 namespace gfx {
 
 class Context;
-class Swapchain;
+enum class Pass { preview, geometry, display };
 
 class Pipeline {
 public:
@@ -20,13 +21,10 @@ public:
   Pipeline(Pipeline&& other) noexcept;
   Pipeline& operator=(Pipeline&& other) noexcept;
 
-  // vert/frag are SPIR-V paths.
-  void init(Context const& ctx,
-            Swapchain const& sc,
-            VkFormat depth_format,
-            std::string const& vert_spv_path,
-            std::string const& frag_spv_path);
-
+  void init(Context const& ctx, Pass pass, std::span<VkFormat const> colors,
+            VkFormat depth = VK_FORMAT_UNDEFINED, VkDescriptorSetLayout descriptors = VK_NULL_HANDLE);
+  void begin(VkCommandBuffer cb, VkFramebuffer fb, VkExtent2D extent,
+             std::span<VkClearValue const> clears) const;
   void shutdown(Context const& ctx);
 
   VkRenderPass render_pass() const { return render_pass_; }

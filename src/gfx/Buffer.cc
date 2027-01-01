@@ -91,6 +91,11 @@ void Buffer::init(Context const& ctx,
   size_ = size;
 }
 
+void Buffer::init_uniform(Context const& ctx, VkDeviceSize size) {
+  init(ctx, size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+}
+
 void Buffer::shutdown(Context const& ctx) {
   if (buffer_ != VK_NULL_HANDLE) {
     vkDestroyBuffer(ctx.device(), buffer_, nullptr);

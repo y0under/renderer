@@ -2,7 +2,6 @@
 
 #include "gfx/Context.h"
 #include "gfx/Mesh.h"
-#include "gfx/Swapchain.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +45,12 @@ std::vector<std::uint32_t> read_spirv(std::string const& path) {
   return data;
 }
 
+struct ShaderModule {
+  VkDevice device;
+  VkShaderModule handle;
+  ~ShaderModule() { vkDestroyShaderModule(device, handle, nullptr); }
+};
+
 } // namespace
 
 Pipeline::~Pipeline() {
@@ -71,85 +76,90 @@ Pipeline& Pipeline::operator=(Pipeline&& other) noexcept {
   return *this;
 }
 
-void Pipeline::init(Context const& ctx,
-                    Swapchain const& sc,
-                    VkFormat depth_format,
-                    std::string const& vert_spv_path,
-                    std::string const& frag_spv_path) {
-  // ---- Render pass (color + depth) ----
-  VkAttachmentDescription attachments[2]{};
+void Pipeline::init(Context const& ctx, Pass pass, std::span<VkFormat const> colors,
+                    VkFormat depth, VkDescriptorSetLayout descriptors) {
+  bool const offscreen = pass == Pass::geometry;
+  bool const fullscreen = pass == Pass::display;
+  bool const has_depth = depth != VK_FORMAT_UNDEFINED;
+  auto const color_count = static_cast<uint32_t>(colors.size());
+  if (color_count != (offscreen ? 4u : 1u) || has_depth == fullscreen) {
+    fail("Unexpected attachment configuration for graphics pass");
+  }
 
-  attachments[0].format = sc.image_format();
-  attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
-  attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-  attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-  attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-  attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-  attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-  attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-  attachments[1].format = depth_format;
-  attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
-  attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-  attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-  attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-  attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-  attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-  attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-  VkAttachmentReference color_ref{};
-  color_ref.attachment = 0;
-  color_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-  VkAttachmentReference depth_ref{};
-  depth_ref.attachment = 1;
-  depth_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  std::vector<VkAttachmentDescription> attachments(color_count + has_depth);
+  std::vector<VkAttachmentReference> color_refs(color_count);
+  for (auto& attachment : attachments) {
+    attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  }
+  for (uint32_t i = 0; i < color_count; ++i) {
+    attachments[i].format = colors[i];
+    attachments[i].finalLayout = offscreen ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                           : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    color_refs[i] = {i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+  }
+  VkAttachmentReference depth_ref{color_count, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+  if (has_depth) {
+    auto& attachment = attachments.back();
+    attachment.format = depth;
+    attachment.storeOp = offscreen ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachment.finalLayout = offscreen ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                       : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  }
 
   VkSubpassDescription subpass{};
   subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-  subpass.colorAttachmentCount = 1;
-  subpass.pColorAttachments = &color_ref;
-  subpass.pDepthStencilAttachment = &depth_ref;
+  subpass.colorAttachmentCount = color_count;
+  subpass.pColorAttachments = color_refs.data();
+  subpass.pDepthStencilAttachment = has_depth ? &depth_ref : nullptr;
 
-  VkSubpassDependency dep{};
-  dep.srcSubpass = VK_SUBPASS_EXTERNAL;
-  dep.dstSubpass = 0;
-  // All swapchain framebuffers share one depth image across submissions.
-  dep.srcStageMask =
-      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
-    | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
-    | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-  dep.dstStageMask = dep.srcStageMask;
-  dep.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-  dep.dstAccessMask =
-      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
-    | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
-    | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  // Preview shares depth between submissions. Offscreen attachments belong to a
+  // fenced slot and must be visible to texture reads in the display pass.
+  VkPipelineStageFlags const writes = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+      VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+  VkSubpassDependency deps[2]{};
+  deps[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+  deps[0].dstSubpass = 0;
+  deps[0].srcStageMask = writes;
+  deps[0].dstStageMask = writes;
+  deps[0].srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+      VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  deps[1].srcSubpass = 0;
+  deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+  deps[1].srcStageMask = writes;
+  deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  deps[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  deps[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 
   VkRenderPassCreateInfo rpci{};
   rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-  rpci.attachmentCount = 2;
-  rpci.pAttachments = attachments;
+  rpci.attachmentCount = static_cast<uint32_t>(attachments.size());
+  rpci.pAttachments = attachments.data();
   rpci.subpassCount = 1;
   rpci.pSubpasses = &subpass;
-  rpci.dependencyCount = 1;
-  rpci.pDependencies = &dep;
-
+  rpci.dependencyCount = offscreen ? 2 : 1;
+  rpci.pDependencies = deps;
   vk_check(vkCreateRenderPass(ctx.device(), &rpci, nullptr, &render_pass_), "vkCreateRenderPass");
 
-  // ---- Shader modules ----
-  VkShaderModule vert = create_shader_module(ctx, vert_spv_path);
-  VkShaderModule frag = create_shader_module(ctx, frag_spv_path);
+  auto const name = fullscreen ? "display" : (offscreen ? "geometry" : "mesh");
+  auto const base = std::string(GFX_SHADER_DIR) + "/" + name;
+  ShaderModule vert{ctx.device(), create_shader_module(ctx, base + ".vert.spv")};
+  ShaderModule frag{ctx.device(), create_shader_module(ctx, base + ".frag.spv")};
 
   VkPipelineShaderStageCreateInfo stages[2]{};
   stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-  stages[0].module = vert;
+  stages[0].module = vert.handle;
   stages[0].pName = "main";
 
   stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-  stages[1].module = frag;
+  stages[1].module = frag.handle;
   stages[1].pName = "main";
 
   // ---- Vertex input (pos, normal, uv) ----
@@ -159,9 +169,9 @@ void Pipeline::init(Context const& ctx,
 
   VkPipelineVertexInputStateCreateInfo vi{};
   vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-  vi.vertexBindingDescriptionCount = 1;
+  vi.vertexBindingDescriptionCount = fullscreen ? 0 : 1;
   vi.pVertexBindingDescriptions = &binding;
-  vi.vertexAttributeDescriptionCount = 3;
+  vi.vertexAttributeDescriptionCount = fullscreen ? 0 : 3;
   vi.pVertexAttributeDescriptions = attrs;
 
   VkPipelineInputAssemblyStateCreateInfo ia{};
@@ -179,7 +189,7 @@ void Pipeline::init(Context const& ctx,
   rs.depthClampEnable = VK_FALSE;
   rs.rasterizerDiscardEnable = VK_FALSE;
   rs.polygonMode = VK_POLYGON_MODE_FILL;
-  rs.cullMode = VK_CULL_MODE_BACK_BIT;
+  rs.cullMode = fullscreen ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
   rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
   rs.depthBiasEnable = VK_FALSE;
   rs.lineWidth = 1.0f;
@@ -190,8 +200,8 @@ void Pipeline::init(Context const& ctx,
 
   VkPipelineDepthStencilStateCreateInfo ds_depth{};
   ds_depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-  ds_depth.depthTestEnable = VK_TRUE;
-  ds_depth.depthWriteEnable = VK_TRUE;
+  ds_depth.depthTestEnable = has_depth;
+  ds_depth.depthWriteEnable = has_depth;
   ds_depth.depthCompareOp = VK_COMPARE_OP_LESS;
   ds_depth.depthBoundsTestEnable = VK_FALSE;
   ds_depth.stencilTestEnable = VK_FALSE;
@@ -204,10 +214,11 @@ void Pipeline::init(Context const& ctx,
     | VK_COLOR_COMPONENT_A_BIT;
   cb_att.blendEnable = VK_FALSE;
 
+  std::vector<VkPipelineColorBlendAttachmentState> blend(color_count, cb_att);
   VkPipelineColorBlendStateCreateInfo cb{};
   cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-  cb.attachmentCount = 1;
-  cb.pAttachments = &cb_att;
+  cb.attachmentCount = color_count;
+  cb.pAttachments = blend.data();
 
   VkDynamicState dynamics[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
 
@@ -217,12 +228,15 @@ void Pipeline::init(Context const& ctx,
   ds.pDynamicStates = dynamics;
 
   VkPushConstantRange pcr{};
-  pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-  pcr.offset = 0;
-  pcr.size = 16u * static_cast<uint32_t>(sizeof(float)); // mat4
+  pcr.stageFlags = fullscreen ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
+  pcr.size = pass == Pass::preview ? 64u : sizeof(uint32_t);
 
   VkPipelineLayoutCreateInfo plci{};
   plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  if (descriptors != VK_NULL_HANDLE) {
+    plci.setLayoutCount = 1;
+    plci.pSetLayouts = &descriptors;
+  }
   plci.pushConstantRangeCount = 1;
   plci.pPushConstantRanges = &pcr;
 
@@ -246,9 +260,23 @@ void Pipeline::init(Context const& ctx,
 
   vk_check(vkCreateGraphicsPipelines(ctx.device(), VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline_),
            "vkCreateGraphicsPipelines");
+}
 
-  vkDestroyShaderModule(ctx.device(), frag, nullptr);
-  vkDestroyShaderModule(ctx.device(), vert, nullptr);
+void Pipeline::begin(VkCommandBuffer cb, VkFramebuffer fb, VkExtent2D extent,
+                     std::span<VkClearValue const> clears) const {
+  VkRenderPassBeginInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+  info.renderPass = render_pass_;
+  info.framebuffer = fb;
+  info.renderArea.extent = extent;
+  info.clearValueCount = static_cast<uint32_t>(clears.size());
+  info.pClearValues = clears.data();
+  vkCmdBeginRenderPass(cb, &info, VK_SUBPASS_CONTENTS_INLINE);
+  vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+  VkViewport const viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
+  VkRect2D const scissor{{0, 0}, extent};
+  vkCmdSetViewport(cb, 0, 1, &viewport);
+  vkCmdSetScissor(cb, 0, 1, &scissor);
 }
 
 void Pipeline::shutdown(Context const& ctx) {

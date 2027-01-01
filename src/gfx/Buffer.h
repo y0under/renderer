@@ -26,6 +26,7 @@ public:
             VkBufferUsageFlags usage,
             VkMemoryPropertyFlags memory_props);
 
+  void init_uniform(Context const& ctx, VkDeviceSize size);
   void shutdown(Context const& ctx);
 
   // For HOST_VISIBLE buffers.

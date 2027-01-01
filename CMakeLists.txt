@@ -14,10 +14,12 @@ add_executable(app
   src/gfx/Buffer.cc
   src/gfx/Context.cc
   src/gfx/Depth.cc
+  src/gfx/DescriptorSets.cc
   src/gfx/Image.cc
   src/gfx/Mesh.cc
   src/gfx/Pipeline.cc
   src/gfx/Renderer.cc
+  src/gfx/SceneUniforms.cc
   src/gfx/Swapchain.cc
   src/gfx/Upload.cc
   src/main.cc
@@ -52,32 +54,18 @@ set(SHADER_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
 set(SHADER_BIN_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders/compiled)
 file(MAKE_DIRECTORY ${SHADER_BIN_DIR})
 
-set(VERT_SRC ${SHADER_SRC_DIR}/mesh.vert)
-set(FRAG_SRC ${SHADER_SRC_DIR}/mesh.frag)
-set(VERT_SPV ${SHADER_BIN_DIR}/mesh.vert.spv)
-set(FRAG_SPV ${SHADER_BIN_DIR}/mesh.frag.spv)
-
-add_custom_command(
-  OUTPUT ${VERT_SPV}
-  COMMAND ${GLSLC} -o ${VERT_SPV} ${VERT_SRC}
-  DEPENDS ${VERT_SRC}
-  VERBATIM
-)
-
-add_custom_command(
-  OUTPUT ${FRAG_SPV}
-  COMMAND ${GLSLC} -o ${FRAG_SPV} ${FRAG_SRC}
-  DEPENDS ${FRAG_SRC}
-  VERBATIM
-)
-
-add_custom_target(shaders ALL DEPENDS ${VERT_SPV} ${FRAG_SPV})
+set(SHADERS mesh.vert mesh.frag)
+foreach(shader IN LISTS SHADERS)
+  set(output "${SHADER_BIN_DIR}/${shader}.spv")
+  add_custom_command(OUTPUT "${output}"
+    COMMAND "${GLSLC}" --target-env=vulkan1.1 "${SHADER_SRC_DIR}/${shader}" -o "${output}"
+    DEPENDS "${SHADER_SRC_DIR}/${shader}"
+    VERBATIM)
+  list(APPEND SPIRV_FILES "${output}")
+endforeach()
+add_custom_target(shaders ALL DEPENDS ${SPIRV_FILES})
 add_dependencies(app shaders)
-
-target_compile_definitions(app PRIVATE
-  GFX_SHADER_VERT_PATH="${VERT_SPV}"
-  GFX_SHADER_FRAG_PATH="${FRAG_SPV}"
-)
+target_compile_definitions(app PRIVATE GFX_SHADER_DIR="${SHADER_BIN_DIR}")
 
 include(CTest)
 if (BUILD_TESTING)

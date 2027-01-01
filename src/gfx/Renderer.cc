@@ -194,32 +194,7 @@ void Renderer::record_command_buffer(VkCommandBuffer cb,
   clears[1].depthStencil.depth = 1.0f;
   clears[1].depthStencil.stencil = 0;
 
-  VkRenderPassBeginInfo rpbi{};
-  rpbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-  rpbi.renderPass = pl.render_pass();
-  rpbi.framebuffer = fb;
-  rpbi.renderArea.offset = {0, 0};
-  rpbi.renderArea.extent = sc.extent();
-  rpbi.clearValueCount = 2;
-  rpbi.pClearValues = clears;
-
-  vkCmdBeginRenderPass(cb, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
-  vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pl.pipeline());
-
-  VkViewport viewport{};
-  viewport.x = 0.0f;
-  viewport.y = 0.0f;
-  viewport.width = static_cast<float>(sc.extent().width);
-  viewport.height = static_cast<float>(sc.extent().height);
-  viewport.minDepth = 0.0f;
-  viewport.maxDepth = 1.0f;
-  vkCmdSetViewport(cb, 0, 1, &viewport);
-
-  VkRect2D scissor{};
-  scissor.offset = {0, 0};
-  scissor.extent = sc.extent();
-  vkCmdSetScissor(cb, 0, 1, &scissor);
-
+  pl.begin(cb, fb, sc.extent(), clears);
   for (auto const& object : frame.objects) {
     glm::mat4 const mvp = frame.vp * object.model;
     vkCmdPushConstants(cb, pl.pipeline_layout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(mvp), &mvp);

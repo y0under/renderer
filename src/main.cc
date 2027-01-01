@@ -1,6 +1,7 @@
 #include "gfx/GlfwVulkan.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -42,22 +43,6 @@ bool drawable(GLFWwindow* window) {
   int height = 0;
   glfwGetFramebufferSize(window, &width, &height);
   return width > 0 && height > 0 && !glfwGetWindowAttrib(window, GLFW_ICONIFIED);
-}
-
-char const* shader_vert_path() {
-#ifdef GFX_SHADER_VERT_PATH
-  return GFX_SHADER_VERT_PATH;
-#else
-  return "shaders/compiled/mesh.vert.spv";
-#endif
-}
-
-char const* shader_frag_path() {
-#ifdef GFX_SHADER_FRAG_PATH
-  return GFX_SHADER_FRAG_PATH;
-#else
-  return "shaders/compiled/mesh.frag.spv";
-#endif
 }
 
 void update_angles(GLFWwindow* window, float dt, float& yaw, float& pitch) {
@@ -170,7 +155,7 @@ struct RenderSession {
     sc.init(ctx, window);
     depth.init(ctx, sc);
 
-    pl.init(ctx, sc, depth.format(), shader_vert_path(), shader_frag_path());
+    pl.init(ctx, gfx::Pass::preview, std::array{sc.image_format()}, depth.format());
     rd.init(ctx, sc, pl, depth);
 
     std::vector<gfx::Vertex> verts;
