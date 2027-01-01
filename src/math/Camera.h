@@ -10,6 +10,7 @@ public:
 
   void set_perspective(float fovy_radians, float near_z, float far_z);
   void set_look_at(glm::vec3 eye, glm::vec3 center, glm::vec3 up);
+  void set_orbit(glm::vec3 center, float radius, float yaw, float elevation);
 
   // Right-handed view, Vulkan NDC depth [0, 1], Y down.
   glm::mat4 view_projection(float aspect) const;

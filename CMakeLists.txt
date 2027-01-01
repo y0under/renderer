@@ -25,6 +25,7 @@ add_library(renderer_core STATIC
   src/gfx/Swapchain.cc
   src/gfx/Upload.cc
   src/scene/Frame.cc
+  src/scene/Sequence.cc
   src/math/Camera.cc)
 
 target_include_directories(renderer_core PUBLIC
@@ -84,6 +85,10 @@ if (BUILD_TESTING)
   target_include_directories(frame_test PRIVATE src)
   target_link_libraries(frame_test PRIVATE glm::glm)
   add_test(NAME submitted_scene COMMAND frame_test)
+
+  add_executable(sequence_test tests/SequenceTest.cc)
+  target_link_libraries(sequence_test PRIVATE renderer_core)
+  add_test(NAME scene_replay COMMAND sequence_test)
 
   add_executable(options_test tests/OptionsTest.cc)
   target_include_directories(options_test PRIVATE src)

@@ -1,5 +1,8 @@
 #include "math/Camera.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
 
@@ -15,6 +18,13 @@ void Camera::set_look_at(glm::vec3 eye, glm::vec3 center, glm::vec3 up) {
   eye_ = eye;
   center_ = center;
   up_ = up;
+}
+
+void Camera::set_orbit(glm::vec3 center, float radius, float yaw, float elevation) {
+  elevation = std::clamp(elevation, -1.5f, 1.5f);
+  float const horizontal = radius * std::cos(elevation);
+  set_look_at(center + glm::vec3(horizontal * std::sin(yaw), radius * std::sin(elevation),
+                                 horizontal * std::cos(yaw)), center, {0, 1, 0});
 }
 
 glm::mat4 Camera::view_projection(float aspect) const {
