@@ -106,7 +106,15 @@ if (BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
     add_test(NAME oil_display COMMAND app --scene S1 --method B0 --frames 5
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
-    set_tests_properties(gbuffer_projection gbuffer_display compute_copy oil_attributes oil_display
+    set(gpu_tests gbuffer_projection gbuffer_display compute_copy oil_attributes oil_display)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if (Python3_Interpreter_FOUND)
+      add_test(NAME oil_recording COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/RecordingTest.py" "$<TARGET_FILE:app>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
+      list(APPEND gpu_tests oil_recording)
+    endif()
+    set_tests_properties(${gpu_tests}
       PROPERTIES LABELS gpu TIMEOUT 60
       FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-|VULKAN .error."
       ENVIRONMENT "VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")

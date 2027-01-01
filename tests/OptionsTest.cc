@@ -65,5 +65,9 @@ int main() {
       parse({"--scene", "S1", "--view", "oil", "--output", "r", "--capture", "0", "--mode", "performance"})) {
     return 1;
   }
+  auto const size = parse({"--resolution", "1280x720"});
+  if (!size || size->width != 1280 || size->height != 720 || parse({"--resolution", "-1x5"}) ||
+      parse({"--resolution", "0x0"}) || parse({"--resolution", "1080"}) ||
+      parse({"--resolution", "800x600x1"})) return 1;
   return 0;
 }

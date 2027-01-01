@@ -24,8 +24,9 @@ struct Options {
   gfx::OilSettings paint;
   std::string_view output;
   std::vector<uint32_t> capture;
+  int width = 0, height = 0; // Preserve the default GLFW scaling when unspecified.
   uint32_t start_frame = 0;
-  uint32_t frames = 0; // Unlimited unless --frames is supplied.
+  uint32_t frames = 0; // Interactive by default, one clip when recording.
 };
 
 inline std::optional<Options> parse_options(std::span<char const* const> args) {
@@ -57,6 +58,16 @@ inline std::optional<Options> parse_options(std::span<char const* const> args) {
     if (arg == "--mode") {
       if (value != "quality" && value != "performance") return std::nullopt;
       options.performance = value == "performance";
+    } else if (arg == "--resolution") {
+      auto const separator = value.find('x');
+      if (separator == value.npos) return std::nullopt;
+      auto dimension = [](std::string_view s, int& n) {
+        auto const end = s.data() + s.size();
+        auto const [ptr, ec] = std::from_chars(s.data(), end, n);
+        return ec == std::errc{} && ptr == end && n > 0;
+      };
+      if (!dimension(value.substr(0, separator), options.width) ||
+          !dimension(value.substr(separator + 1), options.height)) return std::nullopt;
     } else if (arg == "--output") {
       if (value.empty() || value.starts_with("--")) return std::nullopt;
       options.output = value;

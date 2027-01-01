@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <exception>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -157,6 +158,10 @@ struct RenderSession {
                       .enable_debug_utils = !options.performance});
 
     sc.init(ctx, window);
+    if (options.width && (sc.extent().width != uint32_t(options.width) ||
+                          sc.extent().height != uint32_t(options.height))) {
+      throw std::runtime_error("Window system did not provide the requested framebuffer resolution");
+    }
     bool const replay = options.sequence.id != scene::SceneId::preview;
     gfx::RunConfig run{.directory = options.output, .start_frame = options.start_frame,
                        .frames = options.frames, .performance = options.performance,
@@ -274,7 +279,7 @@ int main(int argc, char** argv) {
   if (!options) {
     bool const help = argc == 2 && std::string_view(argv[1]) == "--help";
     std::fprintf(help ? stdout : stderr,
-        "Usage: %s [--mode quality|performance] [--frames N] [scene options] [--] [model.obj]\n"
+        "Usage: %s [--mode quality|performance] [--frames N] [--resolution WxH] [scene options] [--] [model.obj]\n"
         "Scene options: --scene S0..S5 [--start-frame 0..599] [--seed N]\n"
         "               [--no-board (S4)] [--light-frame N --cut-frame N (S5)]\n"
         "               [--method B0] [--brush-width 1..8] [--relief 0..32] [--gloss 0..1] [--paint-angle degrees]\n"
@@ -294,9 +299,16 @@ int main(int argc, char** argv) {
   }
 
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-  glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
-
-  GLFWwindow* window = glfwCreateWindow(1280, 720, "Renderer", nullptr, nullptr);
+  glfwWindowHint(GLFW_RESIZABLE, options->width ? GLFW_FALSE : GLFW_TRUE);
+  if (options->width) {
+#if defined(GLFW_SCALE_FRAMEBUFFER)
+    glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_FALSE);
+#elif defined(GLFW_COCOA_RETINA_FRAMEBUFFER)
+    glfwWindowHint(GLFW_COCOA_RETINA_FRAMEBUFFER, GLFW_FALSE);
+#endif
+  }
+  GLFWwindow* window = glfwCreateWindow(options->width ? options->width : 1280,
+                                       options->height ? options->height : 720, "Renderer", nullptr, nullptr);
   if (window == nullptr) {
     glfwTerminate();
     die("glfwCreateWindow() failed.");
