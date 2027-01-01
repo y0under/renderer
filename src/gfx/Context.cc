@@ -71,12 +71,19 @@ VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
   VkDebugUtilsMessengerCallbackDataEXT const* callback_data,
   void* user_data
 ) {
-  (void)severity;
   (void)type;
   (void)user_data;
 
   if (callback_data != nullptr && callback_data->pMessage != nullptr) {
-    std::fprintf(stderr, "VULKAN: %s\n", callback_data->pMessage);
+    char const* level = "info";
+    if (severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
+      level = "error";
+    } else if (severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
+      level = "warning";
+    } else if (severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT) {
+      level = "verbose";
+    }
+    std::fprintf(stderr, "VULKAN [%s]: %s\n", level, callback_data->pMessage);
   }
   return VK_FALSE;
 }
@@ -211,6 +218,9 @@ void Context::init(GLFWwindow* window, ContextCreateInfo const& info) {
 
   create_instance(window, info);
   setup_debug(info);
+  std::fprintf(stderr, "Vulkan validation=%s, debug_utils=%s\n",
+               info.enable_validation ? "on" : "off",
+               debug_messenger_ != VK_NULL_HANDLE ? "on" : "off");
   create_surface(window);
   pick_physical_device();
   create_device();

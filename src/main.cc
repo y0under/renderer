@@ -4,8 +4,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <span>
+#include <string_view>
 #include <vector>
 
+#include "Options.h"
 #include "assets/ObjLoader.h"
 #include "gfx/Context.h"
 #include "gfx/Depth.h"
@@ -145,14 +148,15 @@ struct RenderSession {
     // Context is destroyed last, while the GLFW window is still alive.
   }
 
-  void init(GLFWwindow* window, char const* model_path) {
-    auto const om = assets::ObjLoader::load(model_path);
+  void init(GLFWwindow* window, Options const& options) {
+    auto const om = assets::ObjLoader::load(options.model_path);
     fit = fit_model(om);
 
-    gfx::ContextCreateInfo ci{};
-    ci.enable_validation = true;
-    ci.enable_debug_utils = true;
-    ctx.init(window, ci);
+    std::fprintf(stderr, "Mode=%s, GLFW=%s, model=%s\n",
+                 options.performance ? "performance" : "quality",
+                 glfwGetVersionString(), options.model_path);
+    ctx.init(window, {.enable_validation = !options.performance,
+                      .enable_debug_utils = !options.performance});
 
     sc.init(ctx, window);
     depth.init(ctx, sc);
@@ -208,9 +212,11 @@ struct RenderSession {
 } // namespace
 
 int main(int argc, char** argv) {
-  if (argc > 2) {
-    std::fprintf(stderr, "Usage: %s [model.obj]\n", argv[0]);
-    return EXIT_FAILURE;
+  auto const options = parse_options(std::span(argv, argc).subspan(1));
+  if (!options) {
+    bool const help = argc == 2 && std::string_view(argv[1]) == "--help";
+    std::fprintf(help ? stdout : stderr, "Usage: %s [--mode quality|performance] [--] [model.obj]\n", argv[0]);
+    return help ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   set_glfw_callbacks();
 
@@ -234,7 +240,7 @@ int main(int argc, char** argv) {
   int result = EXIT_SUCCESS;
   try {
     RenderSession session{};
-    session.init(window, argc == 2 ? argv[1] : "assets/model.obj");
+    session.init(window, *options);
     session.run(window);
   } catch (std::exception const& e) {
     std::fprintf(stderr, "Renderer failed: %s\n", e.what());

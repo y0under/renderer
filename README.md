@@ -26,3 +26,18 @@ make run BUILD_DIR=build/clang MODEL=assets/stanford_bunny.obj
 ```
 
 Stanford Bunny は同梱していません。`MODEL` にはローカルのファイルを指定してください。
+
+## Vulkanの検証設定
+
+`app [--mode quality|performance] [--] [model.obj]` で起動します。省略時は
+`quality` で、Debug／Releaseともに検証レイヤーとデバッグ出力を有効にします。
+`performance` はインスタンス作成前に両方を無効にします。描画内容は共通で、
+この段階ではGPU時間の集計は行いません。
+
+```sh
+make run BUILD_DIR=build/clang MODE=performance
+build/clang/app --mode quality assets/model.obj 2>build/clang/validation.log
+```
+
+起動時にモード、検証設定、GPU、キューファミリー、Compute対応を標準エラーに出力します。
+テスト手順と実機での確認結果は[検証記録](docs/validation.md)にまとめています。

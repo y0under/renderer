@@ -80,6 +80,10 @@ target_compile_definitions(app PRIVATE
 
 include(CTest)
 if (BUILD_TESTING)
+  add_executable(options_test tests/OptionsTest.cc)
+  target_include_directories(options_test PRIVATE src)
+  add_test(NAME preview_options COMMAND options_test)
+
   add_executable(camera_test tests/CameraTest.cc src/math/Camera.cc)
   target_include_directories(camera_test PRIVATE src)
   target_link_libraries(camera_test PRIVATE glm::glm)
