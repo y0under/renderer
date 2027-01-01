@@ -3,6 +3,7 @@
 #include "gfx/ComputePass.h"
 #include "gfx/GeometryPass.h"
 #include "gfx/OilSettings.h"
+#include "gfx/Timestamps.h"
 #include "gfx/View.h"
 
 namespace gfx {
@@ -13,7 +14,7 @@ public:
 
   void init(Context const& ctx, GeometryPass const& geometry, uint32_t slots, VkSampler sampler, Method method);
   void record(Context const& ctx, VkCommandBuffer cb, uint32_t slot, scene::Frame const& frame,
-              OilSettings const& settings);
+              OilSettings const& settings, Timestamps stamps = {});
   void shutdown(Context const& ctx);
   Image const& image(uint32_t slot, Map map) const { return slots_.at(slot).maps.at(map); }
   Image const& display(uint32_t slot, View view) const;

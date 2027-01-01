@@ -34,14 +34,25 @@ Renderer::~Renderer() {
 }
 
 void Renderer::init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method,
-                    OilSettings settings) {
+                    OilSettings settings, RunConfig const& config) {
   method_ = method;
   settings_ = settings;
   use_gbuffer_ = use_gbuffer;
+  recorder_.init(ctx, kMaxFramesInFlight, config);
   create_command_pool(ctx);
   allocate_command_buffers(ctx, kMaxFramesInFlight);
   create_targets(ctx, sc);
   create_sync(ctx, sc.images().size());
+}
+
+void Renderer::finish_recording(Context const& ctx) {
+  if (!recorder_.enabled()) return;
+  vk_check(vkWaitForFences(ctx.device(), kMaxFramesInFlight, in_flight_.data(), VK_TRUE, UINT64_MAX),
+           "vkWaitForFences(recording)");
+  for (uint32_t i = 0; i < kMaxFramesInFlight; ++i) {
+    recorder_.collect(ctx, (frame_index_ + i) % kMaxFramesInFlight);
+  }
+  recorder_.flush();
 }
 
 void Renderer::shutdown(Context const& ctx) noexcept {
@@ -56,6 +67,7 @@ void Renderer::shutdown(Context const& ctx) noexcept {
   }
 
   destroy_sync(ctx);
+  recorder_.shutdown(ctx);
   destroy_targets(ctx);
   free_command_buffers(ctx);
 
@@ -189,6 +201,7 @@ void Renderer::create_targets(Context const& ctx, Swapchain const& sc) {
   if (use_gbuffer_) {
     geometry_.init(ctx, sc.extent(), kMaxFramesInFlight);
     create_display_sets(ctx);
+    recorder_.targets(geometry_, oil_, submitted_count());
     output_.init(ctx, Pass::display, colors, VK_FORMAT_UNDEFINED, display_sets_.layout());
   } else {
     preview_depth_.init(ctx, sc);
@@ -222,10 +235,16 @@ void Renderer::record_command_buffer(Context const& ctx, VkCommandBuffer cb, Swa
   bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
   vk_check(vkBeginCommandBuffer(cb, &bi), "vkBeginCommandBuffer");
 
+  auto const stamps = recorder_.stamps(frame_index_);
+  stamps.reset(cb);
+  stamps.begin(cb, Stage::total);
   auto const layout = output_.pipeline_layout();
   if (use_gbuffer_) {
+    stamps.begin(cb, Stage::geometry);
     geometry_.record(ctx, cb, frame_index_, meshes, frame, history_.previous(frame));
-    oil_.record(ctx, cb, frame_index_, frame, settings_);
+    stamps.end(cb, Stage::geometry);
+    oil_.record(ctx, cb, frame_index_, frame, settings_, stamps);
+    stamps.begin(cb, Stage::display);
     // The fence for this slot has signaled. Only the selected map is sampled.
     if (view >= View::copy) {
       bind_display(ctx, frame_index_, GBuffer::count, oil_.display(frame_index_, view));
@@ -247,11 +266,14 @@ void Renderer::record_command_buffer(Context const& ctx, VkCommandBuffer cb, Swa
     }
   }
   vkCmdEndRenderPass(cb);
+  stamps.end(cb, Stage::display);
+  stamps.end(cb, Stage::total);
   vk_check(vkEndCommandBuffer(cb), "vkEndCommandBuffer");
 }
 
 void Renderer::recreate_swapchain_dependent(Context const& ctx, GLFWwindow* window, Swapchain& sc) {
   vk_check(vkDeviceWaitIdle(ctx.device()), "vkDeviceWaitIdle");
+  finish_recording(ctx);
   destroy_targets(ctx);
   history_.invalidate();
   sc.recreate(ctx, window);
@@ -265,10 +287,16 @@ void Renderer::recreate_swapchain_dependent(Context const& ctx, GLFWwindow* wind
 FrameResult Renderer::draw_frame(Context const& ctx, Swapchain const& sc,
                                  Meshes const& meshes, scene::Frame frame, View view) {
   frame.validate();
+  CpuTimes cpu{};
+  cpu.before_wait = Clock::now();
+  auto const slot = frame_index_;
   VkFence const fence = in_flight_.at(frame_index_);
   vk_check(vkWaitForFences(ctx.device(), 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+  cpu.ready = Clock::now();
+  recorder_.collect(ctx, slot);
 
   uint32_t image_index = 0;
+  cpu.before_acquire = Clock::now();
   VkResult acq = vkAcquireNextImageKHR(
     ctx.device(),
     sc.handle(),
@@ -287,8 +315,10 @@ FrameResult Renderer::draw_frame(Context const& ctx, Swapchain const& sc,
   }
 
   VkCommandBuffer cb = command_buffers_.at(frame_index_);
+  cpu.acquired = Clock::now();
   vk_check(vkResetCommandBuffer(cb, 0), "vkResetCommandBuffer");
   record_command_buffer(ctx, cb, sc, framebuffers_.at(image_index), meshes, frame, view);
+  cpu.recorded = Clock::now();
 
   VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 
@@ -317,7 +347,10 @@ FrameResult Renderer::draw_frame(Context const& ctx, Swapchain const& sc,
   pi.pSwapchains = &sc_handle;
   pi.pImageIndices = &image_index;
 
+  cpu.before_present = Clock::now();
   VkResult pres = vkQueuePresentKHR(ctx.present_queue(), &pi);
+  cpu.presented = Clock::now();
+  recorder_.submitted(slot, submitted_count() - 1, cpu);
   if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR ||
       (pres == VK_SUCCESS && acq == VK_SUBOPTIMAL_KHR)) {
     return FrameResult::recreate_after_submit;

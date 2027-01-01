@@ -9,6 +9,14 @@ namespace gfx {
 
 class Context;
 
+struct ImageFormat {
+  char const* name;
+  char const* dtype;
+  uint32_t channels;
+  uint32_t bytes; // Per pixel, including all channels
+};
+ImageFormat image_format(VkFormat format);
+
 class Image {
 public:
   Image() = default;

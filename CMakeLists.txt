@@ -23,6 +23,7 @@ add_library(renderer_core STATIC
   src/gfx/OilPass.cc
   src/gfx/Pipeline.cc
   src/gfx/Renderer.cc
+  src/gfx/RunRecorder.cc
   src/gfx/SceneUniforms.cc
   src/gfx/Swapchain.cc
   src/gfx/Upload.cc
@@ -98,6 +99,10 @@ if (BUILD_TESTING)
   add_executable(sequence_test tests/SequenceTest.cc)
   target_link_libraries(sequence_test PRIVATE renderer_core)
   add_test(NAME scene_replay COMMAND sequence_test)
+
+  add_executable(timestamps_test tests/TimestampsTest.cc)
+  target_link_libraries(timestamps_test PRIVATE renderer_core)
+  add_test(NAME timestamp_conversion COMMAND timestamps_test)
 
   add_executable(options_test tests/OptionsTest.cc)
   target_include_directories(options_test PRIVATE src)

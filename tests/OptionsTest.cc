@@ -48,5 +48,11 @@ int main() {
     std::fprintf(stderr, "Wrong paint options\n");
     return 1;
   }
+  auto const run = parse({"--scene", "S5", "--method", "B0", "--output", "run"});
+  if (!run || run->frames != scene::Sequence::length || run->output != "run" ||
+      parse({"--output", "run"}) || parse({"--scene", "S1", "--output", "run"}) ||
+      parse({"--scene", "S3", "--view", "noise", "--mode", "performance", "--output", "run"})) {
+    return 1;
+  }
   return 0;
 }

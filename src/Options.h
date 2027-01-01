@@ -21,6 +21,7 @@ struct Options {
   gfx::View view = gfx::View::color;
   gfx::Method method = gfx::Method::geometry;
   gfx::OilSettings paint;
+  std::string_view output;
   uint32_t start_frame = 0;
   uint32_t frames = 0; // Unlimited unless --frames is supplied.
 };
@@ -54,6 +55,9 @@ inline std::optional<Options> parse_options(std::span<char const* const> args) {
     if (arg == "--mode") {
       if (value != "quality" && value != "performance") return std::nullopt;
       options.performance = value == "performance";
+    } else if (arg == "--output") {
+      if (value.empty() || value.starts_with("--")) return std::nullopt;
+      options.output = value;
     } else if (arg == "--method") {
       if (value != "B0") return std::nullopt;
       options.method = gfx::Method::oil;
@@ -101,6 +105,12 @@ inline std::optional<Options> parse_options(std::span<char const* const> args) {
   }
   if (options.view > gfx::View::copy) options.method = gfx::Method::oil;
   if (options.method == gfx::Method::oil && !seen.contains("--view")) options.view = gfx::View::oil;
+  if (!options.output.empty()) {
+    if (options.method != gfx::Method::oil || (options.performance && options.view != gfx::View::oil)) {
+      return std::nullopt;
+    }
+    if (!options.frames) options.frames = seq.length;
+  }
   if (seq.id == scene::SceneId::preview &&
       (options.method != gfx::Method::geometry || seen.contains("--seed") ||
        seen.contains("--view") || seen.contains("--start-frame"))) return std::nullopt;

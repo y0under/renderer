@@ -37,6 +37,19 @@ uint32_t find_memory_type(Context const& ctx, uint32_t type_bits, VkMemoryProper
 
 } // namespace
 
+ImageFormat image_format(VkFormat format) {
+  switch (format) {
+  case VK_FORMAT_R16G16B16A16_SFLOAT: return {"RGBA16F", "<f2", 4, 8};
+  case VK_FORMAT_R32G32B32A32_SFLOAT: return {"RGBA32F", "<f4", 4, 16};
+  case VK_FORMAT_R32G32_SFLOAT: return {"RG32F", "<f4", 2, 8};
+  case VK_FORMAT_R32_SFLOAT: return {"R32F", "<f4", 1, 4};
+  case VK_FORMAT_R32_UINT: return {"R32_UINT", "<u4", 1, 4};
+  case VK_FORMAT_D32_SFLOAT: return {"D32F", "<f4", 1, 4};
+  case VK_FORMAT_D16_UNORM: return {"D16_UNORM", "<u2", 1, 2};
+  default: fail("Unsupported output image format");
+  }
+}
+
 Image::~Image() {
 }
 

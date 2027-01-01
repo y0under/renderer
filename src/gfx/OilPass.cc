@@ -100,17 +100,24 @@ void OilPass::init(Context const& ctx, GeometryPass const& geometry, uint32_t sl
 }
 
 void OilPass::record(Context const& ctx, VkCommandBuffer cb, uint32_t slot, scene::Frame const& frame,
-                     OilSettings const& settings) {
+                     OilSettings const& settings, Timestamps stamps) {
   if (method_ == Method::copy) copy_.record(cb, slot);
   if (method_ == Method::oil) {
     auto const data = pack(frame, settings, image(slot, tensor).extent().height);
     slots_.at(slot).uniform.upload(ctx, &data, sizeof(data));
-    gradient_.record(cb, slot);
-    tensor_.record(cb, slot);
-    attributes_.record(cb, slot);
-    noise_.record(cb, slot);
-    height_.record(cb, slot);
-    compose_.record(cb, slot);
+    auto dispatch = [&](Stage stage, ComputePass const& pass) {
+      stamps.begin(cb, stage);
+      pass.record(cb, slot);
+      stamps.end(cb, stage);
+    };
+    stamps.begin(cb, Stage::paint);
+    dispatch(Stage::gradient, gradient_);
+    dispatch(Stage::tensor, tensor_);
+    dispatch(Stage::attributes, attributes_);
+    dispatch(Stage::noise, noise_);
+    dispatch(Stage::height, height_);
+    dispatch(Stage::compose, compose_);
+    stamps.end(cb, Stage::paint);
   }
 }
 
