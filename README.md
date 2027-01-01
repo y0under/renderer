@@ -41,3 +41,5 @@ build/clang/app --mode quality assets/model.obj 2>build/clang/validation.log
 
 起動時にモード、検証設定、GPU、キューファミリー、Compute対応を標準エラーに出力します。
 テスト手順と実機での確認結果は[検証記録](docs/validation.md)にまとめています。
+
+油彩化に向けた研究の問いと比較方法は[先行研究と検証範囲](docs/prior-art.md)を参照してください。
