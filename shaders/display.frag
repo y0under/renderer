@@ -16,6 +16,14 @@ vec3 inspectPixel(ivec2 p) {
     if (display.view == 6u) return texelFetch(processedMap, p, 0).rgb;
     uint id = texelFetch(idMap, p, 0).r;
     if (id == 0u) return vec3(0.0);
+    if (display.view == 7u) {
+        vec2 g = texelFetch(processedMap, p, 0).xy;
+        return vec3(abs(g) * 3.0, 0.0);
+    }
+    if (display.view == 8u) {
+        vec3 t = texelFetch(processedMap, p, 0).xyz;
+        return sqrt(abs(t)) * 4.0;
+    }
     if (display.view == 1u) return texelFetch(normalMap, p, 0).xyz * 0.5 + 0.5;
     if (display.view == 2u) {
         vec2 pixels = texelFetch(motionMap, p, 0).rg * vec2(textureSize(motionMap, 0));

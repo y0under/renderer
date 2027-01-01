@@ -15,6 +15,7 @@ struct Options {
   bool performance = false;
   scene::Sequence sequence;
   gfx::View view = gfx::View::color;
+  gfx::Method method = gfx::Method::geometry;
   uint32_t start_frame = 0;
   uint32_t frames = 0; // Unlimited unless --frames is supplied.
 };
@@ -69,6 +70,8 @@ inline std::optional<Options> parse_options(std::span<char const* const> args) {
     }
   }
   auto const& seq = options.sequence;
+  if (options.view == gfx::View::copy) options.method = gfx::Method::copy;
+  if (options.view > gfx::View::copy) options.method = gfx::Method::oil;
   if (seq.id == scene::SceneId::preview &&
       (seen.contains("--seed") || seen.contains("--view") || seen.contains("--start-frame"))) return std::nullopt;
   if (!seq.board && seq.id != scene::SceneId::S4) return std::nullopt;

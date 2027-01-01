@@ -178,8 +178,7 @@ void Renderer::create_display_sets(Context const& ctx) {
       auto const a = static_cast<GBuffer::Attachment>(binding);
       bind_display(ctx, slot, binding, target.image(a));
     }
-    bind_display(ctx, slot, GBuffer::count, method_ == Method::geometry ?
-                 target.image(GBuffer::color) : oil_.image(slot, OilPass::result));
+    bind_display(ctx, slot, GBuffer::count, target.image(GBuffer::color));
   }
 }
 
@@ -225,6 +224,10 @@ void Renderer::record_command_buffer(Context const& ctx, VkCommandBuffer cb, Swa
   if (use_gbuffer_) {
     geometry_.record(ctx, cb, frame_index_, meshes, frame, history_.previous(frame));
     oil_.record(cb, frame_index_);
+    // The fence for this slot has signaled. Only the selected map is sampled.
+    if (view >= View::copy) {
+      bind_display(ctx, frame_index_, GBuffer::count, oil_.display(frame_index_, view));
+    }
     auto const set = display_sets_.at(frame_index_);
     output_.begin(cb, fb, sc.extent(), std::array{VkClearValue{}});
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, nullptr);

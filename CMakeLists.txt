@@ -60,7 +60,7 @@ set(SHADER_BIN_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders/compiled)
 file(MAKE_DIRECTORY ${SHADER_BIN_DIR})
 
 set(SHADERS mesh.vert mesh.frag geometry.vert geometry.frag display.vert display.frag
-  copy.comp)
+  copy.comp gradient.comp tensor.comp)
 foreach(shader IN LISTS SHADERS)
   set(output "${SHADER_BIN_DIR}/${shader}.spv")
   add_custom_command(OUTPUT "${output}"

@@ -1,0 +1,29 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D gradientMap;
+layout(binding = 1) uniform usampler2D idMap;
+layout(binding = 2, rgba16f) uniform writeonly image2D tensorMap;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(tensorMap);
+    if (any(greaterThanEqual(p, size))) return;
+    uint id = texelFetch(idMap, p, 0).r;
+    const float weights[5] = float[](1, 4, 6, 4, 1);
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    if (id != 0u) {
+        for (int j = -2; j <= 2; ++j) {
+            for (int i = -2; i <= 2; ++i) {
+                ivec2 q = p + ivec2(i, j);
+                if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+                if (texelFetch(idMap, q, 0).r != id) continue;
+                vec2 g = texelFetch(gradientMap, q, 0).xy;
+                float w = weights[i + 2] * weights[j + 2];
+                sum += w * vec3(g.x * g.x, g.x * g.y, g.y * g.y);
+                total += w;
+            }
+        }
+    }
+    imageStore(tensorMap, p, vec4(sum / max(total, 1.0), 0.0));
+}

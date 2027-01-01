@@ -158,7 +158,7 @@ struct RenderSession {
 
     sc.init(ctx, window);
     bool const replay = options.sequence.id != scene::SceneId::preview;
-    rd.init(ctx, sc, replay, options.view == gfx::View::copy ? gfx::Method::copy : gfx::Method::geometry);
+    rd.init(ctx, sc, replay, options.method);
     if (replay) {
       meshes.quad.init_quad(ctx, ctx.uploader());
       auto const& seq = options.sequence;
@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
     std::fprintf(help ? stdout : stderr,
         "Usage: %s [--mode quality|performance] [--frames N] [scene options] [--] [model.obj]\n"
         "Scene options: --scene S0..S5 [--start-frame 0..599] [--seed N]\n"
-        "               [--view color|normal|motion|id|depth|validity|copy]\n"
+        "               [--view color|normal|motion|id|depth|validity|copy|gradient|tensor]\n"
         "               [--no-board (S4)] [--light-frame N --cut-frame N (S5)]\n", argv[0]);
     return help ? EXIT_SUCCESS : EXIT_FAILURE;
   }

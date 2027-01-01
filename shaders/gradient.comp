@@ -1,0 +1,32 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D colorMap;
+layout(binding = 1) uniform usampler2D idMap;
+layout(binding = 2, rgba16f) uniform writeonly image2D gradientMap;
+
+float luma(ivec2 p) {
+    return dot(texelFetch(colorMap, p, 0).rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(gradientMap);
+    if (any(greaterThanEqual(p, size))) return;
+    uint id = texelFetch(idMap, p, 0).r;
+    float center = luma(p);
+    vec2 g = vec2(0.0);
+    // Sobel applied to differences from the center. Outside the object the
+    // difference is zero, including at the viewport edge.
+    if (id != 0u) {
+        for (int j = -1; j <= 1; ++j) {
+            for (int i = -1; i <= 1; ++i) {
+                ivec2 q = p + ivec2(i, j);
+                if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+                if (texelFetch(idMap, q, 0).r != id) continue;
+                vec2 weight = vec2(i * (2 - abs(j)), j * (2 - abs(i)));
+                g += weight * (luma(q) - center);
+            }
+        }
+    }
+    imageStore(gradientMap, p, vec4(g * 0.125, center, 1.0));
+}
