@@ -31,7 +31,7 @@ public:
   Renderer& operator=(Renderer&& other) noexcept;
 
   void init(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth);
-  void shutdown(Context const& ctx);
+  void shutdown(Context const& ctx) noexcept;
 
   bool draw_frame(Context const& ctx,
                   GLFWwindow* window,
@@ -48,7 +48,7 @@ private:
   void allocate_command_buffers(Context const& ctx, std::size_t count);
   void free_command_buffers(Context const& ctx);
 
-  void create_sync(Context const& ctx);
+  void create_sync(Context const& ctx, std::size_t image_count);
   void destroy_sync(Context const& ctx);
 
   void create_framebuffers(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth);

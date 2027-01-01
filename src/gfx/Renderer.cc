@@ -10,6 +10,7 @@
 #include <GLFW/glfw3.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -65,13 +66,21 @@ Renderer& Renderer::operator=(Renderer&& other) noexcept {
 
 void Renderer::init(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth) {
   create_command_pool(ctx);
-  allocate_command_buffers(ctx, sc.images().size());
+  allocate_command_buffers(ctx, kMaxFramesInFlight);
   create_framebuffers(ctx, sc, pl, depth);
-  create_sync(ctx);
+  create_sync(ctx, sc.images().size());
 }
 
-void Renderer::shutdown(Context const& ctx) {
-  vk_check(vkDeviceWaitIdle(ctx.device()), "vkDeviceWaitIdle");
+void Renderer::shutdown(Context const& ctx) noexcept {
+  if (ctx.device() == VK_NULL_HANDLE) {
+    return;
+  }
+
+  // Teardown must still release the resources if the device was lost.
+  VkResult const idle = vkDeviceWaitIdle(ctx.device());
+  if (idle != VK_SUCCESS) {
+    std::fprintf(stderr, "vkDeviceWaitIdle during shutdown failed (%d)\n", static_cast<int>(idle));
+  }
 
   destroy_sync(ctx);
   destroy_framebuffers(ctx);
@@ -120,9 +129,9 @@ void Renderer::free_command_buffers(Context const& ctx) {
   command_buffers_.clear();
 }
 
-void Renderer::create_sync(Context const& ctx) {
+void Renderer::create_sync(Context const& ctx, std::size_t image_count) {
   image_available_.assign(kMaxFramesInFlight, VK_NULL_HANDLE);
-  render_finished_.assign(kMaxFramesInFlight, VK_NULL_HANDLE);
+  render_finished_.assign(image_count, VK_NULL_HANDLE);
   in_flight_.assign(kMaxFramesInFlight, VK_NULL_HANDLE);
 
   VkSemaphoreCreateInfo sci{};
@@ -134,8 +143,13 @@ void Renderer::create_sync(Context const& ctx) {
 
   for (std::uint32_t i = 0; i < kMaxFramesInFlight; ++i) {
     vk_check(vkCreateSemaphore(ctx.device(), &sci, nullptr, &image_available_[i]), "vkCreateSemaphore(image_available)");
-    vk_check(vkCreateSemaphore(ctx.device(), &sci, nullptr, &render_finished_[i]), "vkCreateSemaphore(render_finished)");
     vk_check(vkCreateFence(ctx.device(), &fci, nullptr, &in_flight_[i]), "vkCreateFence(in_flight)");
+  }
+
+  // Present may still be waiting after the submission fence has signaled.
+  // Reuse a present semaphore only when its image has been acquired again.
+  for (auto& semaphore : render_finished_) {
+    vk_check(vkCreateSemaphore(ctx.device(), &sci, nullptr, &semaphore), "vkCreateSemaphore(render_finished)");
   }
 }
 
@@ -265,17 +279,15 @@ void Renderer::recreate_swapchain_dependent(Context const& ctx,
                                             Depth& depth) {
   vk_check(vkDeviceWaitIdle(ctx.device()), "vkDeviceWaitIdle");
 
+  destroy_framebuffers(ctx);
   sc.recreate(ctx, window);
 
   depth.shutdown(ctx);
   depth.init(ctx, sc);
 
-  destroy_framebuffers(ctx);
-
-  std::size_t const image_count = sc.images().size();
-  if (command_buffers_.size() != image_count) {
-    free_command_buffers(ctx);
-    allocate_command_buffers(ctx, image_count);
+  if (render_finished_.size() != sc.images().size()) {
+    destroy_sync(ctx);
+    create_sync(ctx, sc.images().size());
   }
 
   create_framebuffers(ctx, sc, pl, depth);
@@ -295,7 +307,6 @@ bool Renderer::draw_frame(Context const& ctx,
 
   VkFence const fence = in_flight_.at(frame_index_);
   vk_check(vkWaitForFences(ctx.device(), 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
-  vk_check(vkResetFences(ctx.device(), 1, &fence), "vkResetFences");
 
   uint32_t image_index = 0;
   VkResult acq = vkAcquireNextImageKHR(
@@ -316,7 +327,7 @@ bool Renderer::draw_frame(Context const& ctx,
     fail(std::string("vkAcquireNextImageKHR failed: ") + std::to_string(static_cast<int>(acq)));
   }
 
-  VkCommandBuffer cb = command_buffers_.at(static_cast<std::size_t>(image_index));
+  VkCommandBuffer cb = command_buffers_.at(frame_index_);
   vk_check(vkResetCommandBuffer(cb, 0), "vkResetCommandBuffer");
   record_command_buffer(cb, sc, pl, framebuffers_.at(static_cast<std::size_t>(image_index)), mesh, cam, model);
 
@@ -330,21 +341,24 @@ bool Renderer::draw_frame(Context const& ctx,
   si.commandBufferCount = 1;
   si.pCommandBuffers = &cb;
   si.signalSemaphoreCount = 1;
-  si.pSignalSemaphores = &render_finished_.at(frame_index_);
+  si.pSignalSemaphores = &render_finished_.at(image_index);
 
+  // An out-of-date acquire skips submission and must leave this fence signaled.
+  vk_check(vkResetFences(ctx.device(), 1, &fence), "vkResetFences");
   vk_check(vkQueueSubmit(ctx.graphics_queue(), 1, &si, fence), "vkQueueSubmit");
 
   VkPresentInfoKHR pi{};
   pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
   pi.waitSemaphoreCount = 1;
-  pi.pWaitSemaphores = &render_finished_.at(frame_index_);
+  pi.pWaitSemaphores = &render_finished_.at(image_index);
   VkSwapchainKHR sc_handle = sc.handle();
   pi.swapchainCount = 1;
   pi.pSwapchains = &sc_handle;
   pi.pImageIndices = &image_index;
 
   VkResult pres = vkQueuePresentKHR(ctx.present_queue(), &pi);
-  if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR || acq == VK_SUBOPTIMAL_KHR) {
+  if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR ||
+      (pres == VK_SUCCESS && acq == VK_SUBOPTIMAL_KHR)) {
     recreate_swapchain_dependent(ctx, window, sc, pl, depth);
     frame_index_ = (frame_index_ + 1U) % kMaxFramesInFlight;
     return false;

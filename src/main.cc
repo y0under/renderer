@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <vector>
 
 #include "assets/ObjLoader.h"
@@ -105,24 +106,7 @@ glm::mat4 make_model_matrix(float yaw, float pitch, float scale) {
   return model;
 }
 
-} // namespace
-
-int main() {
-  set_glfw_callbacks();
-
-  if (glfwInit() == GLFW_FALSE) {
-    die("glfwInit() failed.");
-  }
-
-  glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-  glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
-
-  GLFWwindow* window = glfwCreateWindow(1280, 720, "Renderer", nullptr, nullptr);
-  if (window == nullptr) {
-    glfwTerminate();
-    die("glfwCreateWindow() failed.");
-  }
-
+struct RenderSession {
   gfx::Context ctx{};
   gfx::Swapchain sc{};
   gfx::Depth depth{};
@@ -131,7 +115,17 @@ int main() {
   gfx::Mesh mesh{};
   math::Camera cam{};
 
-  try {
+  ~RenderSession() {
+    // Renderer waits for the GPU before we release any referenced buffers.
+    rd.shutdown(ctx);
+    mesh.shutdown(ctx);
+    pl.shutdown(ctx);
+    depth.shutdown(ctx);
+    sc.shutdown(ctx);
+    // Context is destroyed last, while the GLFW window is still alive.
+  }
+
+  void init(GLFWwindow* window) {
     gfx::ContextCreateInfo ci{};
     ci.enable_validation = true;
     ci.enable_debug_utils = true;
@@ -166,46 +160,59 @@ int main() {
     cam.set_look_at(glm::vec3(1.8f, 1.2f, 2.8f),
                     glm::vec3(0.0f, 0.0f, 0.0f),
                     glm::vec3(0.0f, 1.0f, 0.0f));
-  } catch (std::exception const& e) {
-    std::fprintf(stderr, "Init failed: %s\n", e.what());
-    mesh.shutdown(ctx);
-    rd.shutdown(ctx);
-    pl.shutdown(ctx);
-    depth.shutdown(ctx);
-    sc.shutdown(ctx);
-    ctx.shutdown();
-    glfwDestroyWindow(window);
+  }
+
+  void run(GLFWwindow* window) {
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+    float scale = 1.0f;
+    float prev_time = static_cast<float>(glfwGetTime());
+
+    while (glfwWindowShouldClose(window) == GLFW_FALSE) {
+      glfwPollEvents();
+
+      float const now = static_cast<float>(glfwGetTime());
+      float const dt = now - prev_time;
+      prev_time = now;
+
+      update_angles(window, dt, yaw, pitch);
+      scale = update_scale(window, dt, scale);
+
+      glm::mat4 const model = make_model_matrix(yaw, pitch, scale);
+      (void)rd.draw_frame(ctx, window, sc, pl, mesh, cam, model, depth);
+    }
+  }
+};
+
+} // namespace
+
+int main() {
+  set_glfw_callbacks();
+
+  if (glfwInit() == GLFW_FALSE) {
+    die("glfwInit() failed.");
+  }
+
+  glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+  glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+
+  GLFWwindow* window = glfwCreateWindow(1280, 720, "Renderer", nullptr, nullptr);
+  if (window == nullptr) {
     glfwTerminate();
-    return EXIT_FAILURE;
+    die("glfwCreateWindow() failed.");
   }
 
-  float yaw = 0.0f;
-  float pitch = 0.0f;
-  float prev_time = static_cast<float>(glfwGetTime());
-
-  float scale = 1.0f;
-  while (glfwWindowShouldClose(window) == GLFW_FALSE) {
-    glfwPollEvents();
-
-    float const now = static_cast<float>(glfwGetTime());
-    float const dt = now - prev_time;
-    prev_time = now;
-
-    update_angles(window, dt, yaw, pitch);
-    scale = update_scale(window, dt, scale);
-
-    glm::mat4 const model = make_model_matrix(yaw, pitch, scale);
-    (void)rd.draw_frame(ctx, window, sc, pl, mesh, cam, model, depth);
+  int result = EXIT_SUCCESS;
+  try {
+    RenderSession session{};
+    session.init(window);
+    session.run(window);
+  } catch (std::exception const& e) {
+    std::fprintf(stderr, "Renderer failed: %s\n", e.what());
+    result = EXIT_FAILURE;
   }
-
-  mesh.shutdown(ctx);
-  rd.shutdown(ctx);
-  pl.shutdown(ctx);
-  depth.shutdown(ctx);
-  sc.shutdown(ctx);
-  ctx.shutdown();
 
   glfwDestroyWindow(window);
   glfwTerminate();
-  return 0;
+  return result;
 }
