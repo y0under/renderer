@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <new>
 #include <stdexcept>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -17,7 +16,6 @@ namespace gfx {
 namespace {
 
 [[noreturn]] void fail(char const* msg) { throw std::runtime_error(msg); }
-[[noreturn]] void fail(std::string const& msg) { throw std::runtime_error(msg); }
 
 } // namespace
 

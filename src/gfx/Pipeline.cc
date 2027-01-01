@@ -16,7 +16,6 @@ namespace gfx {
 
 namespace {
 
-[[noreturn]] void fail(char const* msg) { throw std::runtime_error(msg); }
 [[noreturn]] void fail(std::string const& msg) { throw std::runtime_error(msg); }
 
 void vk_check(VkResult r, char const* what) {

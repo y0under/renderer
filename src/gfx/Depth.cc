@@ -6,22 +6,13 @@
 
 #include <new>
 #include <stdexcept>
-#include <string>
 #include <utility>
-#include <vector>
 
 namespace gfx {
 
 namespace {
 
 [[noreturn]] void fail(char const* msg) { throw std::runtime_error(msg); }
-[[noreturn]] void fail(std::string const& msg) { throw std::runtime_error(msg); }
-
-void vk_check(VkResult r, char const* what) {
-  if (r != VK_SUCCESS) {
-    fail(std::string("Vulkan error: ") + what + " (" + std::to_string(static_cast<int>(r)) + ")");
-  }
-}
 
 bool has_stencil(VkFormat fmt) {
   return (fmt == VK_FORMAT_D32_SFLOAT_S8_UINT)
