@@ -70,6 +70,7 @@ private:
   Depth preview_depth_;
   GeometryPass geometry_;
   Method method_ = Method::geometry;
+  OilSettings settings_;
   OilPass oil_;
   DescriptorSets display_sets_;
   VkSampler sampler_ = VK_NULL_HANDLE;

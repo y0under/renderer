@@ -60,12 +60,12 @@ set(SHADER_BIN_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders/compiled)
 file(MAKE_DIRECTORY ${SHADER_BIN_DIR})
 
 set(SHADERS mesh.vert mesh.frag geometry.vert geometry.frag display.vert display.frag
-  copy.comp gradient.comp tensor.comp)
+  copy.comp gradient.comp tensor.comp attributes.comp)
 foreach(shader IN LISTS SHADERS)
   set(output "${SHADER_BIN_DIR}/${shader}.spv")
   add_custom_command(OUTPUT "${output}"
     COMMAND "${GLSLC}" --target-env=vulkan1.1 "${SHADER_SRC_DIR}/${shader}" -o "${output}"
-    DEPENDS "${SHADER_SRC_DIR}/${shader}" "${SHADER_SRC_DIR}/output.glsl"
+    DEPENDS "${SHADER_SRC_DIR}/${shader}" "${SHADER_SRC_DIR}/output.glsl" "${SHADER_SRC_DIR}/oil.glsl"
     VERBATIM)
   list(APPEND SPIRV_FILES "${output}")
 endforeach()

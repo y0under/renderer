@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
     std::fprintf(help ? stdout : stderr,
         "Usage: %s [--mode quality|performance] [--frames N] [scene options] [--] [model.obj]\n"
         "Scene options: --scene S0..S5 [--start-frame 0..599] [--seed N]\n"
-        "               [--view color|normal|motion|id|depth|validity|copy|gradient|tensor]\n"
+        "               [--view color|normal|motion|id|depth|validity|copy|gradient|tensor|axis|width|confidence]\n"
         "               [--no-board (S4)] [--light-frame N --cut-frame N (S5)]\n", argv[0]);
     return help ? EXIT_SUCCESS : EXIT_FAILURE;
   }

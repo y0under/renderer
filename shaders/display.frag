@@ -24,6 +24,15 @@ vec3 inspectPixel(ivec2 p) {
         vec3 t = texelFetch(processedMap, p, 0).xyz;
         return sqrt(abs(t)) * 4.0;
     }
+    if (display.view == 9u) {
+        vec4 a = texelFetch(processedMap, p, 0);
+        return vec3(a.xy * 0.5 + 0.5, a.w);
+    }
+    if (display.view == 10u) {
+        float scale = float(textureSize(processedMap, 0).y) / 1080.0;
+        return vec3(exp(texelFetch(processedMap, p, 0).z) / (8.0 * scale));
+    }
+    if (display.view == 11u) return vec3(texelFetch(processedMap, p, 0).w);
     if (display.view == 1u) return texelFetch(normalMap, p, 0).xyz * 0.5 + 0.5;
     if (display.view == 2u) {
         vec2 pixels = texelFetch(motionMap, p, 0).rg * vec2(textureSize(motionMap, 0));

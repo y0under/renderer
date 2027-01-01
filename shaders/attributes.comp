@@ -1,0 +1,35 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define PARAMS_BINDING 3
+#include "oil.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D tensorMap;
+layout(binding = 1) uniform usampler2D idMap;
+layout(binding = 2, rgba16f) uniform writeonly image2D attributes;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(attributes)))) return;
+    uint id = texelFetch(idMap, p, 0).r;
+    if (id == 0u) {
+        imageStore(attributes, p, vec4(1, 0, 0, 0));
+        return;
+    }
+
+    vec3 t = texelFetch(tensorMap, p, 0).xyz;
+    float energy = t.x + t.z;
+    vec2 g = vec2(t.x - t.z, 2.0 * t.y);
+    float gap = length(g);
+    vec2 q;
+    float c = 0.0;
+    if (energy > params.thresholds.x && gap > params.thresholds.y) {
+        q = -g / gap; // double angle of the tangent, not the gradient
+        c = clamp(gap / (energy + params.thresholds.z), 0.0, 1.0);
+    } else {
+        q = params.objects[objectIndex(id)].axisNoise.xy;
+    }
+    vec4 b = params.brush;
+    float width = clamp(b.x * (1.0 + b.w * (1.0 - c)), b.y, b.z);
+    imageStore(attributes, p, vec4(q, log(width), c));
+}

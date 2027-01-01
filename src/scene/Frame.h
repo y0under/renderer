@@ -16,6 +16,7 @@ struct Material {
   glm::vec3 color{1.0f};
   Surface surface = Surface::shaded;
   float noise_scale = 64.0f;
+  float fallback_angle = 0.0f; // radians in screen space
 };
 
 struct Object {

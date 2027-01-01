@@ -223,7 +223,7 @@ void Renderer::record_command_buffer(Context const& ctx, VkCommandBuffer cb, Swa
   auto const layout = output_.pipeline_layout();
   if (use_gbuffer_) {
     geometry_.record(ctx, cb, frame_index_, meshes, frame, history_.previous(frame));
-    oil_.record(cb, frame_index_);
+    oil_.record(ctx, cb, frame_index_, frame, settings_);
     // The fence for this slot has signaled. Only the selected map is sampled.
     if (view >= View::copy) {
       bind_display(ctx, frame_index_, GBuffer::count, oil_.display(frame_index_, view));
