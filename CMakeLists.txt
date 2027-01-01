@@ -21,6 +21,7 @@ add_executable(app
   src/gfx/Swapchain.cc
   src/gfx/Upload.cc
   src/main.cc
+  src/scene/Frame.cc
   src/math/Camera.cc)
 
 target_include_directories(app PRIVATE
@@ -80,6 +81,11 @@ target_compile_definitions(app PRIVATE
 
 include(CTest)
 if (BUILD_TESTING)
+  add_executable(frame_test tests/FrameTest.cc src/scene/Frame.cc)
+  target_include_directories(frame_test PRIVATE src)
+  target_link_libraries(frame_test PRIVATE glm::glm)
+  add_test(NAME submitted_scene COMMAND frame_test)
+
   add_executable(options_test tests/OptionsTest.cc)
   target_include_directories(options_test PRIVATE src)
   add_test(NAME preview_options COMMAND options_test)

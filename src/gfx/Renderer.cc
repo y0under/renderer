@@ -5,7 +5,6 @@
 #include "gfx/Mesh.h"
 #include "gfx/Pipeline.h"
 #include "gfx/Swapchain.h"
-#include "math/Camera.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -32,34 +31,6 @@ void vk_check(VkResult r, char const* what) {
 } // namespace
 
 Renderer::~Renderer() {
-}
-
-Renderer::Renderer(Renderer&& other) noexcept {
-  *this = std::move(other);
-}
-
-Renderer& Renderer::operator=(Renderer&& other) noexcept {
-  if (this == &other) {
-    return *this;
-  }
-
-  command_pool_ = other.command_pool_;
-  command_buffers_ = std::move(other.command_buffers_);
-  framebuffers_ = std::move(other.framebuffers_);
-  image_available_ = std::move(other.image_available_);
-  render_finished_ = std::move(other.render_finished_);
-  in_flight_ = std::move(other.in_flight_);
-  frame_index_ = other.frame_index_;
-
-  other.command_pool_ = VK_NULL_HANDLE;
-  other.command_buffers_.clear();
-  other.framebuffers_.clear();
-  other.image_available_.clear();
-  other.render_finished_.clear();
-  other.in_flight_.clear();
-  other.frame_index_ = 0;
-
-  return *this;
 }
 
 void Renderer::init(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth) {
@@ -90,6 +61,7 @@ void Renderer::shutdown(Context const& ctx) noexcept {
   }
 
   frame_index_ = 0;
+  history_ = {};
 }
 
 void Renderer::create_command_pool(Context const& ctx) {
@@ -208,9 +180,8 @@ void Renderer::record_command_buffer(VkCommandBuffer cb,
                                      Swapchain const& sc,
                                      Pipeline const& pl,
                                      VkFramebuffer fb,
-                                     Mesh const& mesh,
-                                     math::Camera const& cam,
-                                     glm::mat4 const& model) {
+                                     Meshes const& meshes,
+                                     scene::Frame const& frame) {
   VkCommandBufferBeginInfo bi{};
   bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
   vk_check(vkBeginCommandBuffer(cb, &bi), "vkBeginCommandBuffer");
@@ -249,22 +220,11 @@ void Renderer::record_command_buffer(VkCommandBuffer cb,
   scissor.extent = sc.extent();
   vkCmdSetScissor(cb, 0, 1, &scissor);
 
-  float const aspect =
-    (sc.extent().height != 0U)
-      ? (static_cast<float>(sc.extent().width) / static_cast<float>(sc.extent().height))
-      : 1.0f;
-
-  glm::mat4 const mvp = cam.mvp(aspect, model);
-  vkCmdPushConstants(cb, pl.pipeline_layout(), VK_SHADER_STAGE_VERTEX_BIT, 0, 16u * static_cast<uint32_t>(sizeof(float)), &mvp);
-
-  VkBuffer vb = mesh.vertex_buffer();
-  VkDeviceSize vb_offsets[] = {0};
-  vkCmdBindVertexBuffers(cb, 0, 1, &vb, vb_offsets);
-
-  VkBuffer ib = mesh.index_buffer();
-  vkCmdBindIndexBuffer(cb, ib, 0, mesh.index_type());
-
-  vkCmdDrawIndexed(cb, mesh.index_count(), 1, 0, 0, 0);
+  for (auto const& object : frame.objects) {
+    glm::mat4 const mvp = frame.vp * object.model;
+    vkCmdPushConstants(cb, pl.pipeline_layout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(mvp), &mvp);
+    meshes.get(object.shape).draw(cb);
+  }
 
   vkCmdEndRenderPass(cb);
   vk_check(vkEndCommandBuffer(cb), "vkEndCommandBuffer");
@@ -279,6 +239,7 @@ void Renderer::recreate_swapchain_dependent(Context const& ctx,
 
   destroy_framebuffers(ctx);
   sc.recreate(ctx, window);
+  history_.invalidate();
 
   depth.shutdown(ctx);
   depth.init(ctx, sc);
@@ -294,9 +255,9 @@ void Renderer::recreate_swapchain_dependent(Context const& ctx,
 FrameResult Renderer::draw_frame(Context const& ctx,
                                  Swapchain const& sc,
                                  Pipeline const& pl,
-                                 Mesh const& mesh,
-                                 math::Camera const& cam,
-                                 glm::mat4 const& model) {
+                                 Meshes const& meshes,
+                                 scene::Frame frame) {
+  frame.validate();
   VkFence const fence = in_flight_.at(frame_index_);
   vk_check(vkWaitForFences(ctx.device(), 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
 
@@ -320,7 +281,7 @@ FrameResult Renderer::draw_frame(Context const& ctx,
 
   VkCommandBuffer cb = command_buffers_.at(frame_index_);
   vk_check(vkResetCommandBuffer(cb, 0), "vkResetCommandBuffer");
-  record_command_buffer(cb, sc, pl, framebuffers_.at(static_cast<std::size_t>(image_index)), mesh, cam, model);
+  record_command_buffer(cb, sc, pl, framebuffers_.at(static_cast<std::size_t>(image_index)), meshes, frame);
 
   VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 
@@ -337,6 +298,7 @@ FrameResult Renderer::draw_frame(Context const& ctx,
   // An out-of-date acquire skips submission and must leave this fence signaled.
   vk_check(vkResetFences(ctx.device(), 1, &fence), "vkResetFences");
   vk_check(vkQueueSubmit(ctx.graphics_queue(), 1, &si, fence), "vkQueueSubmit");
+  history_.commit(std::move(frame));
   frame_index_ = (frame_index_ + 1U) % kMaxFramesInFlight;
 
   VkPresentInfoKHR pi{};

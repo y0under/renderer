@@ -2,6 +2,8 @@
 
 #include <vulkan/vulkan.h>
 
+#include "scene/Frame.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -70,6 +72,7 @@ public:
                       std::vector<Index> const& indices);
 
   void init_quad(Context const& ctx, Upload& uploader);
+  void draw(VkCommandBuffer cb) const;
   void shutdown(Context const& ctx);
 
   VkBuffer vertex_buffer() const;
@@ -85,6 +88,15 @@ private:
 
   std::uint32_t vertex_count_ = 0;
   std::uint32_t index_count_ = 0;
+};
+
+struct Meshes {
+  Mesh model;
+  Mesh quad;
+
+  Mesh const& get(scene::Shape shape) const {
+    return shape == scene::Shape::quad ? quad : model;
+  }
 };
 
 } // namespace gfx

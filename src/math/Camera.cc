@@ -17,14 +17,18 @@ void Camera::set_look_at(glm::vec3 eye, glm::vec3 center, glm::vec3 up) {
   up_ = up;
 }
 
-glm::mat4 Camera::mvp(float aspect, glm::mat4 const& model) const {
+glm::mat4 Camera::view_projection(float aspect) const {
   glm::mat4 const view = glm::lookAtRH(eye_, center_, up_);
   glm::mat4 proj = glm::perspectiveRH_ZO(fovy_, aspect, near_z_, far_z_);
 
   // The renderer uses a positive-height Vulkan viewport.
   proj[1][1] *= -1.0f;
 
-  return proj * view * model;
+  return proj * view;
+}
+
+glm::mat4 Camera::mvp(float aspect, glm::mat4 const& model) const {
+  return view_projection(aspect) * model;
 }
 
 } // namespace math

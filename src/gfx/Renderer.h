@@ -5,18 +5,16 @@
 #include <cstdint>
 #include <vector>
 
-#include <glm/glm.hpp>
+#include "scene/Frame.h"
 
 struct GLFWwindow;
-
-namespace math { class Camera; }
 
 namespace gfx {
 
 class Context;
 class Swapchain;
 class Pipeline;
-class Mesh;
+struct Meshes;
 class Depth;
 
 enum class FrameResult {
@@ -33,8 +31,7 @@ public:
   Renderer(Renderer const&) = delete;
   Renderer& operator=(Renderer const&) = delete;
 
-  Renderer(Renderer&& other) noexcept;
-  Renderer& operator=(Renderer&& other) noexcept;
+  std::uint64_t submitted_count() const { return history_.submitted_count(); }
 
   void init(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth);
   void shutdown(Context const& ctx) noexcept;
@@ -43,9 +40,8 @@ public:
   [[nodiscard]] FrameResult draw_frame(Context const& ctx,
                                        Swapchain const& sc,
                                        Pipeline const& pl,
-                                       Mesh const& mesh,
-                                       math::Camera const& cam,
-                                       glm::mat4 const& model);
+                                       Meshes const& meshes,
+                                       scene::Frame frame);
 
   void recreate_swapchain_dependent(Context const& ctx,
                                     GLFWwindow* window,
@@ -69,9 +65,8 @@ private:
                             Swapchain const& sc,
                             Pipeline const& pl,
                             VkFramebuffer fb,
-                            Mesh const& mesh,
-                            math::Camera const& cam,
-                            glm::mat4 const& model);
+                            Meshes const& meshes,
+                            scene::Frame const& frame);
 
   static constexpr std::uint32_t kMaxFramesInFlight = 2;
 
@@ -85,6 +80,7 @@ private:
   std::vector<VkFence> in_flight_;
 
   std::uint32_t frame_index_ = 0;
+  scene::History history_;
 };
 
 } // namespace gfx

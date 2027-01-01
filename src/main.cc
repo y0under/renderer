@@ -17,6 +17,7 @@
 #include "gfx/Renderer.h"
 #include "gfx/Swapchain.h"
 #include "math/Camera.h"
+#include "scene/Frame.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -141,14 +142,15 @@ struct RenderSession {
   gfx::Depth depth{};
   gfx::Pipeline pl{};
   gfx::Renderer rd{};
-  gfx::Mesh mesh{};
+  gfx::Meshes meshes{};
   math::Camera cam{};
   glm::mat4 fit{1.0f};
 
   ~RenderSession() {
     // Renderer waits for the GPU before we release any referenced buffers.
     rd.shutdown(ctx);
-    mesh.shutdown(ctx);
+    meshes.quad.shutdown(ctx);
+    meshes.model.shutdown(ctx);
     pl.shutdown(ctx);
     depth.shutdown(ctx);
     sc.shutdown(ctx);
@@ -186,7 +188,7 @@ struct RenderSession {
       verts.push_back(gv);
     }
 
-    mesh.init_from_data(ctx, ctx.uploader(), verts, om.indices);
+    meshes.model.init_from_data(ctx, ctx.uploader(), verts, om.indices);
 
     cam.set_perspective(60.0f * 3.1415926535f / 180.0f, 0.1f, 100.0f);
     cam.set_look_at(glm::vec3(1.8f, 1.2f, 2.8f),
@@ -224,8 +226,10 @@ struct RenderSession {
       update_angles(window, dt, yaw, pitch);
       scale = update_scale(window, dt, scale);
 
-      glm::mat4 const model = make_model_matrix(yaw, pitch, scale) * fit;
-      auto const result = rd.draw_frame(ctx, sc, pl, mesh, cam, model);
+      scene::Frame frame;
+      frame.vp = cam.view_projection(float(sc.extent().width) / sc.extent().height);
+      frame.objects.push_back({1, scene::Shape::model, make_model_matrix(yaw, pitch, scale) * fit});
+      auto const result = rd.draw_frame(ctx, sc, pl, meshes, std::move(frame));
       if (result != gfx::FrameResult::presented) {
         std::fprintf(stderr, "Swapchain recreation requested %s submit\n",
                      result == gfx::FrameResult::recreate_before_submit ? "before" : "after");

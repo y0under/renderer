@@ -96,6 +96,14 @@ void Mesh::init_quad(Context const& ctx, Upload& uploader) {
   init_from_data(ctx, uploader, v, idx);
 }
 
+void Mesh::draw(VkCommandBuffer cb) const {
+  VkBuffer const vb = vertex_buffer();
+  VkDeviceSize const offset = 0;
+  vkCmdBindVertexBuffers(cb, 0, 1, &vb, &offset);
+  vkCmdBindIndexBuffer(cb, index_buffer(), 0, index_type());
+  vkCmdDrawIndexed(cb, index_count(), 1, 0, 0, 0);
+}
+
 void Mesh::shutdown(Context const& ctx) {
   if (impl_ != nullptr) {
     impl_->ib.shutdown(ctx);
