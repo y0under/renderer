@@ -1,6 +1,8 @@
 #include "assets/ObjLoader.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <sstream>
@@ -9,6 +11,8 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include <glm/glm.hpp>
 
 namespace assets {
 
@@ -56,6 +60,47 @@ struct KeyHash {
     return h;
   }
 };
+
+void generate_missing_normals(ObjIndexedMesh& mesh,
+                              std::vector<std::int32_t> const& sources,
+                              std::size_t position_count) {
+  if (std::none_of(sources.begin(), sources.end(), [](auto i) { return i >= 0; })) {
+    return;
+  }
+
+  // Accumulate by OBJ position so UV seams do not split the smooth normal.
+  std::vector<glm::dvec3> sums(position_count, glm::dvec3(0.0));
+  auto position = [&](std::uint32_t index) {
+    auto const& p = mesh.vertices[index].pos;
+    return glm::dvec3(p[0], p[1], p[2]);
+  };
+  for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+    auto const a = mesh.indices[i];
+    auto const b = mesh.indices[i + 1];
+    auto const c = mesh.indices[i + 2];
+    // The unnormalized cross product weights by area. Degenerate faces add zero.
+    auto const origin = position(a);
+    auto const face = glm::cross(position(b) - origin, position(c) - origin);
+    for (auto index : {a, b, c}) {
+      if (sources[index] >= 0) {
+        sums[sources[index]] += face;
+      }
+    }
+  }
+
+  for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+    if (sources[i] < 0) {
+      continue;
+    }
+    auto const sum = sums[sources[i]];
+    double const length = glm::length(sum);
+    auto const n = length > 0.0 && std::isfinite(length) ? sum / length : glm::dvec3(0, 0, 1);
+    auto& normal = mesh.vertices[i].normal;
+    normal[0] = static_cast<float>(n.x);
+    normal[1] = static_cast<float>(n.y);
+    normal[2] = static_cast<float>(n.z);
+  }
+}
 
 } // namespace
 
@@ -122,6 +167,7 @@ ObjIndexedMesh ObjLoader::load(std::string const& path) {
   std::vector<float> normals;    // x,y,z...
 
   ObjIndexedMesh out{};
+  std::vector<std::int32_t> normal_sources; // position index, or -1 for authored normals
 
   std::unordered_map<Key, std::uint32_t, KeyHash> dedup;
   dedup.reserve(4096);
@@ -243,15 +289,11 @@ ObjIndexedMesh ObjLoader::load(std::string const& path) {
           vtx.normal[0] = normals[static_cast<std::size_t>(zn) * 3 + 0];
           vtx.normal[1] = normals[static_cast<std::size_t>(zn) * 3 + 1];
           vtx.normal[2] = normals[static_cast<std::size_t>(zn) * 3 + 2];
-        } else {
-          // fallback (no normals in file)
-          vtx.normal[0] = 0.0f;
-          vtx.normal[1] = 0.0f;
-          vtx.normal[2] = 1.0f;
         }
 
         std::uint32_t const new_index = static_cast<std::uint32_t>(out.vertices.size());
         out.vertices.push_back(vtx);
+        normal_sources.push_back(zn < 0 ? zv : -1);
         dedup.emplace(key, new_index);
         return new_index;
       };
@@ -279,6 +321,7 @@ ObjIndexedMesh ObjLoader::load(std::string const& path) {
     fail("OBJ: no faces/indices generated: " + path);
   }
 
+  generate_missing_normals(out, normal_sources, positions.size() / 3U);
   return out;
 }
 

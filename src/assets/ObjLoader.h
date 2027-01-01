@@ -29,6 +29,7 @@ public:
   //      v//vn
   //      v/vt/vn
   // Triangulates n-gons by fan and deduplicates by (v,vt,vn) tuple.
+  // Missing normals are area-weighted by position, ignoring UV seams and smoothing groups.
   static ObjIndexedMesh load(std::string const& path);
 
 private:
