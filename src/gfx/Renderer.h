@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <vector>
 
+#include "gfx/Depth.h"
+#include "gfx/GeometryPass.h"
+#include "gfx/View.h"
 #include "scene/Frame.h"
 
 struct GLFWwindow;
@@ -13,9 +16,7 @@ namespace gfx {
 
 class Context;
 class Swapchain;
-class Pipeline;
 struct Meshes;
-class Depth;
 
 enum class FrameResult {
   presented,
@@ -33,21 +34,13 @@ public:
 
   std::uint64_t submitted_count() const { return history_.submitted_count(); }
 
-  void init(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth);
+  void init(Context const& ctx, Swapchain const& sc, bool use_gbuffer);
   void shutdown(Context const& ctx) noexcept;
 
   // Handle either recreation request before drawing again, once the window is drawable.
-  [[nodiscard]] FrameResult draw_frame(Context const& ctx,
-                                       Swapchain const& sc,
-                                       Pipeline const& pl,
-                                       Meshes const& meshes,
-                                       scene::Frame frame);
-
-  void recreate_swapchain_dependent(Context const& ctx,
-                                    GLFWwindow* window,
-                                    Swapchain& sc,
-                                    Pipeline const& pl,
-                                    Depth& depth);
+  [[nodiscard]] FrameResult draw_frame(Context const& ctx, Swapchain const& sc,
+                                       Meshes const& meshes, scene::Frame frame, View view);
+  void recreate_swapchain_dependent(Context const& ctx, GLFWwindow* window, Swapchain& sc);
 
 private:
   void create_command_pool(Context const& ctx);
@@ -58,21 +51,25 @@ private:
   void create_sync(Context const& ctx, std::size_t image_count);
   void destroy_sync(Context const& ctx);
 
-  void create_framebuffers(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth);
-  void destroy_framebuffers(Context const& ctx);
+  void create_targets(Context const& ctx, Swapchain const& sc);
+  void create_display_sets(Context const& ctx);
+  void destroy_targets(Context const& ctx);
 
-  void record_command_buffer(VkCommandBuffer cb,
-                            Swapchain const& sc,
-                            Pipeline const& pl,
-                            VkFramebuffer fb,
-                            Meshes const& meshes,
-                            scene::Frame const& frame);
+  void record_command_buffer(Context const& ctx, VkCommandBuffer cb, Swapchain const& sc,
+                             VkFramebuffer fb, Meshes const& meshes, scene::Frame const& frame,
+                             View view);
 
   static constexpr std::uint32_t kMaxFramesInFlight = 2;
 
   VkCommandPool command_pool_ = VK_NULL_HANDLE;
   std::vector<VkCommandBuffer> command_buffers_;
 
+  bool use_gbuffer_ = false;
+  Depth preview_depth_;
+  GeometryPass geometry_;
+  DescriptorSets display_sets_;
+  VkSampler sampler_ = VK_NULL_HANDLE;
+  Pipeline output_;
   std::vector<VkFramebuffer> framebuffers_;
 
   std::vector<VkSemaphore> image_available_;

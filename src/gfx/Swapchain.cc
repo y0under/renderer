@@ -65,15 +65,17 @@ VkSurfaceFormatKHR choose_surface_format(std::vector<VkSurfaceFormatKHR> const& 
     fail("No surface formats available.");
   }
 
-  // Prefer SRGB 8-bit BGRA if available (common on macOS/MoltenVK).
-  for (auto const& f : formats) {
-    if (f.format == VK_FORMAT_B8G8R8A8_SRGB && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
-      return f;
+  // Both presentation shaders support this color space with automatic or manual encoding.
+  for (auto const format : {VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB,
+                            VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM}) {
+    for (auto const& f : formats) {
+      if ((f.format == format || f.format == VK_FORMAT_UNDEFINED) &&
+          f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+        return {format, f.colorSpace};
+      }
     }
   }
-
-  // Fallback: first.
-  return formats.front();
+  fail("No supported sRGB swapchain surface format");
 }
 
 VkPresentModeKHR choose_present_mode(std::vector<VkPresentModeKHR> const& modes) {
@@ -234,8 +236,8 @@ void Swapchain::create_swapchain(Context const& ctx, GLFWwindow* window, VkSwapc
   images_.resize(actual_count);
   vk_check(vkGetSwapchainImagesKHR(ctx.device(), swapchain_, &actual_count, images_.data()), "vkGetSwapchainImagesKHR(list)");
 
-  std::fprintf(stderr, "Swapchain: images=%u, extent=%ux%u\n",
-               actual_count, extent_.width, extent_.height);
+  std::fprintf(stderr, "Swapchain: images=%u, extent=%ux%u, format=%d\n",
+               actual_count, extent_.width, extent_.height, image_format_);
 }
 
 void Swapchain::create_image_views(Context const& ctx) {

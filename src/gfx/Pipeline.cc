@@ -177,6 +177,11 @@ void Pipeline::init(Context const& ctx, Pass pass, std::span<VkFormat const> col
   stages[1].module = frag.handle;
   stages[1].pName = "main";
 
+  VkBool32 const manual_srgb = colors[0] == VK_FORMAT_R8G8B8A8_UNORM || colors[0] == VK_FORMAT_B8G8R8A8_UNORM;
+  VkSpecializationMapEntry const entry{0, 0, sizeof(manual_srgb)};
+  VkSpecializationInfo const output{1, &entry, sizeof(manual_srgb), &manual_srgb};
+  if (!offscreen) stages[1].pSpecializationInfo = &output;
+
   // ---- Vertex input (pos, normal, uv) ----
   VkVertexInputBindingDescription binding = Vertex::binding_description();
   VkVertexInputAttributeDescription attrs[3]{};

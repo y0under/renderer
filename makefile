@@ -7,7 +7,8 @@ build:
 	cmake --build "$(BUILD_DIR)"
 
 run: build
-	"$(BUILD_DIR)/app" $(if $(MODE),--mode "$(MODE)") $(if $(MODEL),-- "$(MODEL)")
+	"$(BUILD_DIR)/app" $(if $(MODE),--mode "$(MODE)") $(if $(SCENE),--scene "$(SCENE)") \
+	  $(if $(VIEW),--view "$(VIEW)") $(if $(FRAMES),--frames "$(FRAMES)") $(if $(MODEL),-- "$(MODEL)")
 
 test: build
 	ctest --test-dir "$(BUILD_DIR)" --output-on-failure

@@ -1,13 +1,13 @@
 #include "gfx/Renderer.h"
 
 #include "gfx/Context.h"
-#include "gfx/Depth.h"
 #include "gfx/Mesh.h"
-#include "gfx/Pipeline.h"
 #include "gfx/Swapchain.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -33,10 +33,11 @@ void vk_check(VkResult r, char const* what) {
 Renderer::~Renderer() {
 }
 
-void Renderer::init(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth) {
+void Renderer::init(Context const& ctx, Swapchain const& sc, bool use_gbuffer) {
+  use_gbuffer_ = use_gbuffer;
   create_command_pool(ctx);
   allocate_command_buffers(ctx, kMaxFramesInFlight);
-  create_framebuffers(ctx, sc, pl, depth);
+  create_targets(ctx, sc);
   create_sync(ctx, sc.images().size());
 }
 
@@ -52,7 +53,7 @@ void Renderer::shutdown(Context const& ctx) noexcept {
   }
 
   destroy_sync(ctx);
-  destroy_framebuffers(ctx);
+  destroy_targets(ctx);
   free_command_buffers(ctx);
 
   if (command_pool_ != VK_NULL_HANDLE) {
@@ -147,82 +148,107 @@ void Renderer::destroy_sync(Context const& ctx) {
   image_available_.clear();
 }
 
-void Renderer::create_framebuffers(Context const& ctx, Swapchain const& sc, Pipeline const& pl, Depth const& depth) {
-  framebuffers_.assign(sc.image_views().size(), VK_NULL_HANDLE);
+void Renderer::create_display_sets(Context const& ctx) {
+  VkSamplerCreateInfo ci{};
+  ci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+  ci.magFilter = ci.minFilter = VK_FILTER_NEAREST;
+  ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+  ci.addressModeU = ci.addressModeV = ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  vk_check(vkCreateSampler(ctx.device(), &ci, nullptr, &sampler_), "vkCreateSampler(display)");
 
-  for (std::size_t i = 0; i < sc.image_views().size(); ++i) {
-    VkImageView attachments[] = {sc.image_views()[i], depth.view()};
-
-    framebuffers_[i] = pl.create_framebuffer(ctx, sc.extent(), attachments);
-  }
-}
-
-void Renderer::destroy_framebuffers(Context const& ctx) {
-  for (auto& fb : framebuffers_) {
-    if (fb != VK_NULL_HANDLE) {
-      vkDestroyFramebuffer(ctx.device(), fb, nullptr);
-      fb = VK_NULL_HANDLE;
+  display_sets_.init(ctx, kMaxFramesInFlight, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                     GBuffer::count, VK_SHADER_STAGE_FRAGMENT_BIT);
+  for (uint32_t slot = 0; slot < kMaxFramesInFlight; ++slot) {
+    auto const& target = geometry_.targets(slot);
+    for (uint32_t binding = 0; binding < GBuffer::count; ++binding) {
+      auto const a = static_cast<GBuffer::Attachment>(binding);
+      VkDescriptorImageInfo info{sampler_, target.image(a).view(), GBuffer::read_layout(a)};
+      VkWriteDescriptorSet write{};
+      write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      write.dstSet = display_sets_.at(slot);
+      write.dstBinding = binding;
+      write.descriptorCount = 1;
+      write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+      write.pImageInfo = &info;
+      vkUpdateDescriptorSets(ctx.device(), 1, &write, 0, nullptr);
     }
   }
-  framebuffers_.clear();
 }
 
-void Renderer::record_command_buffer(VkCommandBuffer cb,
-                                     Swapchain const& sc,
-                                     Pipeline const& pl,
-                                     VkFramebuffer fb,
-                                     Meshes const& meshes,
-                                     scene::Frame const& frame) {
+void Renderer::create_targets(Context const& ctx, Swapchain const& sc) {
+  std::array const colors{sc.image_format()};
+  if (use_gbuffer_) {
+    geometry_.init(ctx, sc.extent(), kMaxFramesInFlight);
+    create_display_sets(ctx);
+    output_.init(ctx, Pass::display, colors, VK_FORMAT_UNDEFINED, display_sets_.layout());
+  } else {
+    preview_depth_.init(ctx, sc);
+    output_.init(ctx, Pass::preview, colors, preview_depth_.format());
+  }
+
+  framebuffers_.reserve(sc.image_views().size());
+  for (auto const view : sc.image_views()) {
+    std::array const views{view, preview_depth_.view()};
+    framebuffers_.push_back(output_.create_framebuffer(ctx, sc.extent(),
+        std::span(views).first(use_gbuffer_ ? 1 : 2)));
+  }
+}
+
+void Renderer::destroy_targets(Context const& ctx) {
+  for (auto const fb : framebuffers_) vkDestroyFramebuffer(ctx.device(), fb, nullptr);
+  framebuffers_.clear();
+  output_.shutdown(ctx);
+  display_sets_.shutdown(ctx);
+  vkDestroySampler(ctx.device(), sampler_, nullptr);
+  sampler_ = VK_NULL_HANDLE;
+  geometry_.shutdown(ctx);
+  preview_depth_.shutdown(ctx);
+}
+
+void Renderer::record_command_buffer(Context const& ctx, VkCommandBuffer cb, Swapchain const& sc,
+                                     VkFramebuffer fb, Meshes const& meshes, scene::Frame const& frame,
+                                     View view) {
   VkCommandBufferBeginInfo bi{};
   bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
   vk_check(vkBeginCommandBuffer(cb, &bi), "vkBeginCommandBuffer");
 
-  VkClearValue clears[2]{};
-  clears[0].color.float32[0] = 0.05f;
-  clears[0].color.float32[1] = 0.05f;
-  clears[0].color.float32[2] = 0.10f;
-  clears[0].color.float32[3] = 1.0f;
-  clears[1].depthStencil.depth = 1.0f;
-  clears[1].depthStencil.stencil = 0;
-
-  pl.begin(cb, fb, sc.extent(), clears);
-  for (auto const& object : frame.objects) {
-    glm::mat4 const mvp = frame.vp * object.model;
-    vkCmdPushConstants(cb, pl.pipeline_layout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(mvp), &mvp);
-    meshes.get(object.shape).draw(cb);
+  auto const layout = output_.pipeline_layout();
+  if (use_gbuffer_) {
+    geometry_.record(ctx, cb, frame_index_, meshes, frame, history_.previous(frame));
+    auto const set = display_sets_.at(frame_index_);
+    output_.begin(cb, fb, sc.extent(), std::array{VkClearValue{}});
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, nullptr);
+    vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(view), &view);
+    vkCmdDraw(cb, 3, 1, 0, 0);
+  } else {
+    VkClearValue clears[2]{};
+    clears[0].color = {{0.05f, 0.05f, 0.10f, 1.0f}};
+    clears[1].depthStencil.depth = 1.0f;
+    output_.begin(cb, fb, sc.extent(), clears);
+    for (auto const& object : frame.objects) {
+      glm::mat4 const mvp = frame.vp * object.model;
+      vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(mvp), &mvp);
+      meshes.get(object.shape).draw(cb);
+    }
   }
-
   vkCmdEndRenderPass(cb);
   vk_check(vkEndCommandBuffer(cb), "vkEndCommandBuffer");
 }
 
-void Renderer::recreate_swapchain_dependent(Context const& ctx,
-                                            GLFWwindow* window,
-                                            Swapchain& sc,
-                                            Pipeline const& pl,
-                                            Depth& depth) {
+void Renderer::recreate_swapchain_dependent(Context const& ctx, GLFWwindow* window, Swapchain& sc) {
   vk_check(vkDeviceWaitIdle(ctx.device()), "vkDeviceWaitIdle");
-
-  destroy_framebuffers(ctx);
-  sc.recreate(ctx, window);
+  destroy_targets(ctx);
   history_.invalidate();
-
-  depth.shutdown(ctx);
-  depth.init(ctx, sc);
-
+  sc.recreate(ctx, window);
   if (render_finished_.size() != sc.images().size()) {
     destroy_sync(ctx);
     create_sync(ctx, sc.images().size());
   }
-
-  create_framebuffers(ctx, sc, pl, depth);
+  create_targets(ctx, sc);
 }
 
-FrameResult Renderer::draw_frame(Context const& ctx,
-                                 Swapchain const& sc,
-                                 Pipeline const& pl,
-                                 Meshes const& meshes,
-                                 scene::Frame frame) {
+FrameResult Renderer::draw_frame(Context const& ctx, Swapchain const& sc,
+                                 Meshes const& meshes, scene::Frame frame, View view) {
   frame.validate();
   VkFence const fence = in_flight_.at(frame_index_);
   vk_check(vkWaitForFences(ctx.device(), 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
@@ -247,7 +273,7 @@ FrameResult Renderer::draw_frame(Context const& ctx,
 
   VkCommandBuffer cb = command_buffers_.at(frame_index_);
   vk_check(vkResetCommandBuffer(cb, 0), "vkResetCommandBuffer");
-  record_command_buffer(cb, sc, pl, framebuffers_.at(static_cast<std::size_t>(image_index)), meshes, frame);
+  record_command_buffer(ctx, cb, sc, framebuffers_.at(image_index), meshes, frame, view);
 
   VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 

@@ -57,12 +57,12 @@ set(SHADER_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
 set(SHADER_BIN_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders/compiled)
 file(MAKE_DIRECTORY ${SHADER_BIN_DIR})
 
-set(SHADERS mesh.vert mesh.frag geometry.vert geometry.frag)
+set(SHADERS mesh.vert mesh.frag geometry.vert geometry.frag display.vert display.frag)
 foreach(shader IN LISTS SHADERS)
   set(output "${SHADER_BIN_DIR}/${shader}.spv")
   add_custom_command(OUTPUT "${output}"
     COMMAND "${GLSLC}" --target-env=vulkan1.1 "${SHADER_SRC_DIR}/${shader}" -o "${output}"
-    DEPENDS "${SHADER_SRC_DIR}/${shader}"
+    DEPENDS "${SHADER_SRC_DIR}/${shader}" "${SHADER_SRC_DIR}/output.glsl"
     VERBATIM)
   list(APPEND SPIRV_FILES "${output}")
 endforeach()
@@ -77,8 +77,11 @@ if (BUILD_TESTING)
     add_executable(gbuffer_test tests/GBufferTest.cc)
     target_link_libraries(gbuffer_test PRIVATE renderer_core)
     add_test(NAME gbuffer_projection COMMAND gbuffer_test)
-    set_tests_properties(gbuffer_projection PROPERTIES LABELS gpu
-      FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+    add_test(NAME gbuffer_display COMMAND app --scene S5 --view validity
+      --light-frame 2 --cut-frame 4 --frames 8 "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
+    set_tests_properties(gbuffer_projection gbuffer_display PROPERTIES LABELS gpu TIMEOUT 60
+      FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-|VULKAN .error."
+      ENVIRONMENT "VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
   endif()
 
   add_executable(frame_test tests/FrameTest.cc src/scene/Frame.cc)
@@ -92,6 +95,7 @@ if (BUILD_TESTING)
 
   add_executable(options_test tests/OptionsTest.cc)
   target_include_directories(options_test PRIVATE src)
+  target_link_libraries(options_test PRIVATE glm::glm)
   add_test(NAME preview_options COMMAND options_test)
 
   add_executable(camera_test tests/CameraTest.cc src/math/Camera.cc)

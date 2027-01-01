@@ -1,24 +1,22 @@
 #include "gfx/GlfwVulkan.h"
 
 #include <algorithm>
-#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Options.h"
 #include "assets/ObjLoader.h"
 #include "gfx/Context.h"
-#include "gfx/Depth.h"
 #include "gfx/Mesh.h"
-#include "gfx/Pipeline.h"
 #include "gfx/Renderer.h"
 #include "gfx/Swapchain.h"
 #include "math/Camera.h"
-#include "scene/Frame.h"
+#include "scene/Sequence.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -95,7 +93,7 @@ float update_scale(GLFWwindow* window, float dt, float scale) {
 }
 
 // Match the default cube's center and longest side without changing OBJ coordinates.
-glm::mat4 fit_model(assets::ObjIndexedMesh const& mesh) {
+scene::ModelFit fit_model(assets::ObjIndexedMesh const& mesh) {
   auto lo = glm::make_vec3(mesh.vertices.front().pos);
   auto hi = lo;
   for (auto const& vertex : mesh.vertices) {
@@ -108,7 +106,7 @@ glm::mat4 fit_model(assets::ObjIndexedMesh const& mesh) {
   float const longest = std::max({size.x, size.y, size.z});
   float const scale = longest > 0.0f ? 2.0f / longest : 1.0f;
   auto const fit = glm::scale(glm::mat4(1.0f), glm::vec3(scale));
-  return glm::translate(fit, -0.5f * (lo + hi));
+  return {glm::translate(fit, -0.5f * (lo + hi)), size.y * 0.5f * scale};
 }
 
 glm::mat4 make_model_matrix(float yaw, float pitch, float scale) {
@@ -121,23 +119,29 @@ glm::mat4 make_model_matrix(float yaw, float pitch, float scale) {
   return model;
 }
 
+scene::CameraOffset update_camera(GLFWwindow* window, scene::CameraOffset camera) {
+  auto pressed = [window](int key) { return glfwGetKey(window, key) == GLFW_PRESS; };
+  float const step = 1.5f * scene::Sequence::step_seconds;
+  camera.yaw += step * (pressed(GLFW_KEY_RIGHT) - pressed(GLFW_KEY_LEFT));
+  camera.elevation += step * (pressed(GLFW_KEY_UP) - pressed(GLFW_KEY_DOWN));
+  camera.elevation = std::clamp(camera.elevation, -1.2f, 1.2f);
+  camera.zoom = std::clamp(update_scale(window, scene::Sequence::step_seconds, camera.zoom), 0.25f, 4.0f);
+  return camera;
+}
+
 struct RenderSession {
   gfx::Context ctx{};
   gfx::Swapchain sc{};
-  gfx::Depth depth{};
-  gfx::Pipeline pl{};
   gfx::Renderer rd{};
   gfx::Meshes meshes{};
   math::Camera cam{};
-  glm::mat4 fit{1.0f};
+  scene::ModelFit fit;
 
   ~RenderSession() {
     // Renderer waits for the GPU before we release any referenced buffers.
     rd.shutdown(ctx);
     meshes.quad.shutdown(ctx);
     meshes.model.shutdown(ctx);
-    pl.shutdown(ctx);
-    depth.shutdown(ctx);
     sc.shutdown(ctx);
     // Context is destroyed last, while the GLFW window is still alive.
   }
@@ -153,10 +157,15 @@ struct RenderSession {
                       .enable_debug_utils = !options.performance});
 
     sc.init(ctx, window);
-    depth.init(ctx, sc);
-
-    pl.init(ctx, gfx::Pass::preview, std::array{sc.image_format()}, depth.format());
-    rd.init(ctx, sc, pl, depth);
+    bool const replay = options.sequence.id != scene::SceneId::preview;
+    rd.init(ctx, sc, replay);
+    if (replay) {
+      meshes.quad.init_quad(ctx, ctx.uploader());
+      auto const& seq = options.sequence;
+      std::fprintf(stderr, "Scene=S%d view=%s start=%u seed=%u board=%d light=%u cut=%u dt=1/60\n",
+                   int(seq.id) - int(scene::SceneId::S0), gfx::view_names[size_t(options.view)].data(),
+                   options.start_frame, seq.seed, seq.board, seq.light_frame, seq.cut_frame);
+    }
 
     std::vector<gfx::Vertex> verts;
     verts.reserve(om.vertices.size());
@@ -181,14 +190,17 @@ struct RenderSession {
                     glm::vec3(0.0f, 1.0f, 0.0f));
   }
 
-  void run(GLFWwindow* window) {
+  void run(GLFWwindow* window, Options const& options) {
+    auto const& sequence = options.sequence;
+    auto view = options.view;
+    scene::CameraOffset camera;
     float yaw = 0.0f;
     float pitch = 0.0f;
     float scale = 1.0f;
     float prev_time = static_cast<float>(glfwGetTime());
 
     bool recreate = false;
-    for (;;) {
+    while (!options.frames || rd.submitted_count() < options.frames) {
       glfwPollEvents();
       if (glfwWindowShouldClose(window)) {
         break;
@@ -200,7 +212,7 @@ struct RenderSession {
         continue;
       }
       if (recreate) {
-        rd.recreate_swapchain_dependent(ctx, window, sc, pl, depth);
+        rd.recreate_swapchain_dependent(ctx, window, sc);
         recreate = false;
       }
 
@@ -208,19 +220,30 @@ struct RenderSession {
       float const dt = now - prev_time;
       prev_time = now;
 
-      update_angles(window, dt, yaw, pitch);
-      scale = update_scale(window, dt, scale);
-
+      float const aspect = float(sc.extent().width) / sc.extent().height;
       scene::Frame frame;
-      frame.vp = cam.view_projection(float(sc.extent().width) / sc.extent().height);
-      frame.objects.push_back({1, scene::Shape::model, make_model_matrix(yaw, pitch, scale) * fit});
-      auto const result = rd.draw_frame(ctx, sc, pl, meshes, std::move(frame));
+      auto next_camera = camera;
+      if (sequence.id == scene::SceneId::preview) {
+        update_angles(window, dt, yaw, pitch);
+        scale = update_scale(window, dt, scale);
+        frame.vp = cam.view_projection(aspect);
+        frame.objects.push_back({1, scene::Shape::model, make_model_matrix(yaw, pitch, scale) * fit.transform});
+      } else {
+        for (size_t i = 0; i < gfx::view_names.size(); ++i) {
+          if (glfwGetKey(window, GLFW_KEY_1 + int(i)) == GLFW_PRESS) view = static_cast<gfx::View>(i);
+        }
+        next_camera = update_camera(window, camera);
+        frame = sequence.frame(options.start_frame + rd.submitted_count(), aspect, fit, next_camera);
+      }
+      auto const result = rd.draw_frame(ctx, sc, meshes, std::move(frame), view);
+      if (result != gfx::FrameResult::recreate_before_submit) camera = next_camera;
       if (result != gfx::FrameResult::presented) {
         std::fprintf(stderr, "Swapchain recreation requested %s submit\n",
                      result == gfx::FrameResult::recreate_before_submit ? "before" : "after");
         recreate = true;
       }
     }
+    std::fprintf(stderr, "Submitted %llu frames\n", static_cast<unsigned long long>(rd.submitted_count()));
   }
 };
 
@@ -230,7 +253,11 @@ int main(int argc, char** argv) {
   auto const options = parse_options(std::span(argv, argc).subspan(1));
   if (!options) {
     bool const help = argc == 2 && std::string_view(argv[1]) == "--help";
-    std::fprintf(help ? stdout : stderr, "Usage: %s [--mode quality|performance] [--] [model.obj]\n", argv[0]);
+    std::fprintf(help ? stdout : stderr,
+        "Usage: %s [--mode quality|performance] [--frames N] [scene options] [--] [model.obj]\n"
+        "Scene options: --scene S0..S5 [--start-frame 0..599] [--seed N]\n"
+        "               [--view color|normal|motion|id|depth|validity]\n"
+        "               [--no-board (S4)] [--light-frame N --cut-frame N (S5)]\n", argv[0]);
     return help ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   set_glfw_callbacks();
@@ -256,7 +283,7 @@ int main(int argc, char** argv) {
   try {
     RenderSession session{};
     session.init(window, *options);
-    session.run(window);
+    session.run(window, *options);
   } catch (std::exception const& e) {
     std::fprintf(stderr, "Renderer failed: %s\n", e.what());
     result = EXIT_FAILURE;

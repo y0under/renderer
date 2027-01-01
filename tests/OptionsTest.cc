@@ -24,5 +24,19 @@ int main() {
     std::fprintf(stderr, "Accepted invalid command line\n");
     return 1;
   }
+  auto const s4 = parse({"--no-board", "--scene", "S4", "--view", "motion", "--frames", "7",
+                         "--start-frame", "599", "--seed", "0", "--", "-model.obj"});
+  auto const s5 = parse({"--scene", "S5", "--light-frame", "5", "--cut-frame", "12"});
+  if (!s4 || s4->sequence.id != scene::SceneId::S4 || s4->sequence.board || s4->frames != 7 ||
+      s4->start_frame != 599 || s4->sequence.seed != 0 || s4->view != gfx::View::motion ||
+      !s5 || s5->sequence.light_frame != 5 || s5->sequence.cut_frame != 12 ||
+      parse({"--scene", "S6"}) || parse({"--view", "id"}) || parse({"--scene", "S1", "--view", "uv"}) ||
+      parse({"--scene", "S2", "--no-board"}) || parse({"--scene", "S5", "--cut-frame", "180"}) ||
+      parse({"--scene", "S4", "--cut-frame", "500"}) || parse({"--scene", "S1", "--start-frame", "600"}) ||
+      parse({"--frames", "0"}) || parse({"--frames", "-1"}) || parse({"--frames", "10x"}) ||
+      parse({"--scene", "S3", "--seed", "4294967296"}) || parse({"--scene", "S3", "--scene", "S0"})) {
+    std::fprintf(stderr, "Wrong replay options\n");
+    return 1;
+  }
   return 0;
 }

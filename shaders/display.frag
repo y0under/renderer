@@ -1,0 +1,39 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "output.glsl"
+
+layout(set = 0, binding = 0) uniform sampler2D colorMap;
+layout(set = 0, binding = 1) uniform sampler2D normalMap;
+layout(set = 0, binding = 2) uniform sampler2D motionMap;
+layout(set = 0, binding = 3) uniform usampler2D idMap;
+layout(set = 0, binding = 4) uniform sampler2D depthMap;
+layout(push_constant) uniform Display { uint view; } display;
+layout(location = 0) out vec4 outColor;
+
+vec3 inspectPixel(ivec2 p) {
+    if (display.view == 0u) return texelFetch(colorMap, p, 0).rgb;
+    uint id = texelFetch(idMap, p, 0).r;
+    if (id == 0u) return vec3(0.0);
+    if (display.view == 1u) return texelFetch(normalMap, p, 0).xyz * 0.5 + 0.5;
+    if (display.view == 2u) {
+        vec2 pixels = texelFetch(motionMap, p, 0).rg * vec2(textureSize(motionMap, 0));
+        return clamp(vec3(0.5 + pixels / 32.0, 0.5), 0.0, 1.0);
+    }
+    if (display.view == 3u) {
+        return 0.47 + 0.43 * cos(float(id) * 2.4 + vec3(0, 2.1, 4.2));
+    }
+    if (display.view == 4u) {
+        // Sequence cameras use a Vulkan ZO perspective with near=0.1 and far=100.
+        float z = texelFetch(depthMap, p, 0).r;
+        float distance = 10.0 / (100.0 - z * 99.9);
+        return vec3(1.0 - smoothstep(1.0, 13.0, distance));
+    }
+    float status = texelFetch(normalMap, p, 0).w;
+    if (status < 0.0) return vec3(0.86, 0.06, 0.04);
+    if (status == 0.0) return vec3(1.0, 0.58, 0.04);
+    return vec3(0.06, 0.68, 0.34);
+}
+
+void main() {
+    outColor = displayColor(inspectPixel(ivec2(gl_FragCoord.xy)));
+}
