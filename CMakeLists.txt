@@ -15,6 +15,7 @@ add_executable(app
   src/gfx/Context.cc
   src/gfx/Depth.cc
   src/gfx/DescriptorSets.cc
+  src/gfx/GBuffer.cc
   src/gfx/Image.cc
   src/gfx/Mesh.cc
   src/gfx/Pipeline.cc

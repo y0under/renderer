@@ -26,9 +26,6 @@ public:
   VkImageView view() const;
 
 private:
-  VkFormat pick_format(Context const& ctx) const;
-
-private:
   Image* image_ = nullptr;
   VkFormat format_ = VK_FORMAT_UNDEFINED;
 };

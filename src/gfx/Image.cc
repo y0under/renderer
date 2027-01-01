@@ -1,5 +1,6 @@
 #include "gfx/Image.h"
 
+#include "gfx/Check.h"
 #include "gfx/Context.h"
 
 #include <stdexcept>
@@ -61,6 +62,25 @@ Image& Image::operator=(Image&& other) noexcept {
   other.extent_ = {};
 
   return *this;
+}
+
+VkFormat Image::choose_format(Context const& ctx, VkExtent2D extent, VkImageUsageFlags usage,
+                              std::initializer_list<VkFormat> candidates) {
+  for (auto const format : candidates) {
+    VkImageFormatProperties properties{};
+    auto result = vkGetPhysicalDeviceImageFormatProperties(ctx.physical_device(), format,
+        VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage, 0, &properties);
+    if (result == VK_ERROR_FORMAT_NOT_SUPPORTED) {
+      continue;
+    }
+    check_result(result, "vkGetPhysicalDeviceImageFormatProperties");
+    if (extent.width <= properties.maxExtent.width && extent.height <= properties.maxExtent.height &&
+        (properties.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
+      return format;
+    }
+  }
+  fail("No supported 2D attachment format for usage " + std::to_string(usage) +
+       " at " + std::to_string(extent.width) + "x" + std::to_string(extent.height));
 }
 
 void Image::init_2d(Context const& ctx,

@@ -76,6 +76,21 @@ Pipeline& Pipeline::operator=(Pipeline&& other) noexcept {
   return *this;
 }
 
+VkFramebuffer Pipeline::create_framebuffer(Context const& ctx, VkExtent2D extent,
+                                           std::span<VkImageView const> views) const {
+  VkFramebufferCreateInfo ci{};
+  ci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+  ci.renderPass = render_pass_;
+  ci.attachmentCount = static_cast<uint32_t>(views.size());
+  ci.pAttachments = views.data();
+  ci.width = extent.width;
+  ci.height = extent.height;
+  ci.layers = 1;
+  VkFramebuffer fb{};
+  vk_check(vkCreateFramebuffer(ctx.device(), &ci, nullptr, &fb), "vkCreateFramebuffer");
+  return fb;
+}
+
 void Pipeline::init(Context const& ctx, Pass pass, std::span<VkFormat const> colors,
                     VkFormat depth, VkDescriptorSetLayout descriptors) {
   bool const offscreen = pass == Pass::geometry;

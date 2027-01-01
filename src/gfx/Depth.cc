@@ -42,32 +42,13 @@ Depth& Depth::operator=(Depth&& other) noexcept {
   return *this;
 }
 
-VkFormat Depth::pick_format(Context const& ctx) const {
-  VkFormat candidates[] = {
-    VK_FORMAT_D32_SFLOAT,
-    VK_FORMAT_D32_SFLOAT_S8_UINT,
-    VK_FORMAT_D24_UNORM_S8_UINT,
-  };
-
-  for (auto fmt : candidates) {
-    VkFormatProperties props{};
-    vkGetPhysicalDeviceFormatProperties(ctx.physical_device(), fmt, &props);
-
-    bool const ok = (props.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0u;
-    if (ok) {
-      return fmt;
-    }
-  }
-
-  fail("No suitable depth format found.");
-}
-
 void Depth::init(Context const& ctx, Swapchain const& sc) {
   if (image_ != nullptr) {
     fail("Depth::init called twice");
   }
 
-  format_ = pick_format(ctx);
+  format_ = Image::choose_format(ctx, sc.extent(), VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+      {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT});
 
   image_ = new (std::nothrow) Image();
   if (image_ == nullptr) {

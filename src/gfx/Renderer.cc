@@ -153,16 +153,7 @@ void Renderer::create_framebuffers(Context const& ctx, Swapchain const& sc, Pipe
   for (std::size_t i = 0; i < sc.image_views().size(); ++i) {
     VkImageView attachments[] = {sc.image_views()[i], depth.view()};
 
-    VkFramebufferCreateInfo ci{};
-    ci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-    ci.renderPass = pl.render_pass();
-    ci.attachmentCount = 2;
-    ci.pAttachments = attachments;
-    ci.width = sc.extent().width;
-    ci.height = sc.extent().height;
-    ci.layers = 1;
-
-    vk_check(vkCreateFramebuffer(ctx.device(), &ci, nullptr, &framebuffers_[i]), "vkCreateFramebuffer");
+    framebuffers_[i] = pl.create_framebuffer(ctx, sc.extent(), attachments);
   }
 }
 

@@ -3,6 +3,7 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <initializer_list>
 
 namespace gfx {
 
@@ -18,6 +19,9 @@ public:
 
   Image(Image&& other) noexcept;
   Image& operator=(Image&& other) noexcept;
+
+  static VkFormat choose_format(Context const& ctx, VkExtent2D extent, VkImageUsageFlags usage,
+                                std::initializer_list<VkFormat> candidates);
 
   void init_2d(Context const& ctx,
                VkExtent2D extent,

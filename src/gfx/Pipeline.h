@@ -23,6 +23,8 @@ public:
 
   void init(Context const& ctx, Pass pass, std::span<VkFormat const> colors,
             VkFormat depth = VK_FORMAT_UNDEFINED, VkDescriptorSetLayout descriptors = VK_NULL_HANDLE);
+  VkFramebuffer create_framebuffer(Context const& ctx, VkExtent2D extent,
+                                   std::span<VkImageView const> views) const;
   void begin(VkCommandBuffer cb, VkFramebuffer fb, VkExtent2D extent,
              std::span<VkClearValue const> clears) const;
   void shutdown(Context const& ctx);
