@@ -40,7 +40,7 @@ struct CpuTimes {
 
 class RunRecorder {
 public:
-  void init(Context const& ctx, uint32_t slots, RunConfig const& config);
+  void init(Context const& ctx, uint32_t slots, VkExtent2D extent, RunConfig const& config);
   void targets(GeometryPass const& geometry, OilPass const& oil, uint64_t submission);
   bool enabled() const { return !slots_.empty(); }
   Timestamps stamps(uint32_t slot) const { return {pool_, slot * Timestamps::count}; }

@@ -38,7 +38,7 @@ void Renderer::init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, M
   method_ = method;
   settings_ = config.paint;
   use_gbuffer_ = use_gbuffer;
-  recorder_.init(ctx, kMaxFramesInFlight, config);
+  recorder_.init(ctx, kMaxFramesInFlight, sc.extent(), config);
   create_command_pool(ctx);
   allocate_command_buffers(ctx, kMaxFramesInFlight);
   create_targets(ctx, sc);

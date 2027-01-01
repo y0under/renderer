@@ -23,7 +23,7 @@ void open_file(std::ofstream& stream, std::filesystem::path const& path) {
 
 } // namespace
 
-void RunRecorder::init(Context const& ctx, uint32_t slots, RunConfig const& config) {
+void RunRecorder::init(Context const& ctx, uint32_t slots, VkExtent2D extent, RunConfig const& config) {
   if (config.directory.empty()) return;
   config_ = config;
   std::filesystem::create_directories(config.directory);
@@ -52,7 +52,7 @@ void RunRecorder::init(Context const& ctx, uint32_t slots, RunConfig const& conf
   period_ns_ = props.limits.timestampPeriod;
   std::fprintf(stderr, "[oil] timestampValidBits=%u timestampPeriod=%g ns, TOP_OF_PIPE to BOTTOM_OF_PIPE\n",
                valid_bits_, period_ns_);
-  capture::manifest(ctx, config, run_id_, valid_bits_, period_ns_);
+  capture::manifest(ctx, config, run_id_, extent, valid_bits_, period_ns_);
   if (valid_bits_ && period_ns_ > 0) {
     VkQueryPoolCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;

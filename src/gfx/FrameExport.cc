@@ -65,8 +65,11 @@ std::string floats(T const& v) {
   return array_json(std::span(glm::value_ptr(v), sizeof(v) / sizeof(float)));
 }
 
-char const* region(scene::Surface surface) {
-  switch (surface) {
+char const* region(scene::Frame const& state, scene::Object const& object) {
+  // S1's floor shares the lighting model with the OBJ, but is outside ID 3.
+  if (state.scene == scene::SceneId::S1 && object.id == 4) return "floor";
+  if (state.scene == scene::SceneId::S4) return object.id == 7 ? "wall" : "board";
+  switch (object.material.surface) {
   case scene::Surface::uniform: return "uniform";
   case scene::Surface::pattern: return "pattern";
   case scene::Surface::shaded: return "shaded";
@@ -135,7 +138,7 @@ void statistics(std::ostream& out, std::string const& run, uint64_t submission, 
   for (size_t i = 0; i < stats.size(); ++i) {
     auto const& object = state.objects[i];
     auto const& s = stats[i];
-    out << run << ',' << submission << ',' << frame << ',' << region(object.material.surface) << ','
+    out << run << ',' << submission << ',' << frame << ',' << region(state, object) << ','
         << object.id << ',' << s.count << ',';
     if (s.count) {
       out << double(s.undefined) / s.count << ',' << s.width / s.count << ',' << s.color_change / s.count;
@@ -148,7 +151,8 @@ void statistics(std::ostream& out, std::string const& run, uint64_t submission, 
 
 } // namespace
 
-void manifest(Context const& ctx, RunConfig const& c, std::string const& id, uint32_t valid_bits, double period_ns) {
+void manifest(Context const& ctx, RunConfig const& c, std::string const& id, VkExtent2D extent,
+              uint32_t valid_bits, double period_ns) {
   VkPhysicalDeviceProperties props{};
   vkGetPhysicalDeviceProperties(ctx.physical_device(), &props);
   auto const& seq = c.sequence;
@@ -165,6 +169,7 @@ void manifest(Context const& ctx, RunConfig const& c, std::string const& id, uin
        << ", \"cut_frame\": " << seq.cut_frame << ",\n"
        << "  \"model\": " << quote(c.model.string()) << ", \"model_bytes\": " << std::filesystem::file_size(c.model)
        << ", \"start_frame\": " << c.start_frame << ", \"requested_frames\": " << c.frames << ",\n"
+       << "  \"initial_width\": " << extent.width << ", \"initial_height\": " << extent.height << ",\n"
        << "  \"clip_length\": " << seq.length << ", \"step_seconds\": " << seq.step_seconds
        << ", \"fov_y_degrees\": 45, \"exposure\": 1, \"noise\": \"N0\",\n"
        << "  \"s1_ids\": {\"uniform\": 1, \"pattern\": 2, \"shaded\": 3},\n"
@@ -197,7 +202,7 @@ void export_frame(std::filesystem::path const& directory, std::ostream& stats, s
     auto const& m = obj.material;
     if (i) info << ',';
     info << "\n    {\"id\": " << obj.id << ", \"shape\": " << quote(obj.shape == scene::Shape::model ? "obj" : "quad")
-         << ", \"region\": " << quote(region(m.surface)) << ", \"color\": " << floats(m.color)
+         << ", \"region\": " << quote(region(state, obj)) << ", \"color\": " << floats(m.color)
          << ", \"noise_scale\": " << m.noise_scale << ", \"fallback_angle\": " << m.fallback_angle
          << ", \"model\": " << floats(obj.model) << '}';
   }

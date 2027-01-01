@@ -36,6 +36,7 @@ def run(directory, start, count, performance=False):
     manifest = json.loads((directory / "manifest.json").read_text())
     run_id = manifest["run_id"]
     assert manifest["method"] == "B0" and manifest["validation"] != performance
+    assert (manifest["initial_width"], manifest["initial_height"]) == (326, 182)
     memory = table(directory / "memory.csv")
     assert len(memory) == 24
     total = sum(int(row["allocated_bytes"]) for row in memory)
@@ -57,6 +58,7 @@ def run(directory, start, count, performance=False):
 
     stats = table(directory / "frames.csv")
     assert len(stats) == count * 4
+    assert {r["region"] for r in stats} == {"uniform", "pattern", "shaded", "floor"}
     frames = list((directory / "captures").iterdir())
     assert len(frames) == 1
     frame = frames[0]
