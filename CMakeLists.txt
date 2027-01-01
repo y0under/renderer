@@ -22,6 +22,7 @@ add_library(renderer_core STATIC
   src/gfx/Mesh.cc
   src/gfx/OilPass.cc
   src/gfx/Pipeline.cc
+  src/gfx/Readback.cc
   src/gfx/Renderer.cc
   src/gfx/RunRecorder.cc
   src/gfx/SceneUniforms.cc
@@ -81,13 +82,15 @@ if (BUILD_TESTING)
     add_executable(gbuffer_test tests/GBufferTest.cc)
     target_link_libraries(gbuffer_test PRIVATE renderer_core)
     add_test(NAME gbuffer_projection COMMAND gbuffer_test)
+    add_test(NAME oil_attributes COMMAND gbuffer_test --oil)
     add_test(NAME gbuffer_display COMMAND app --scene S5 --view validity
       --light-frame 2 --cut-frame 4 --frames 8 "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
     add_test(NAME compute_copy COMMAND app --scene S1 --view copy --frames 5
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
     add_test(NAME oil_display COMMAND app --scene S1 --method B0 --frames 5
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
-    set_tests_properties(gbuffer_projection gbuffer_display compute_copy oil_display PROPERTIES LABELS gpu TIMEOUT 60
+    set_tests_properties(gbuffer_projection gbuffer_display compute_copy oil_attributes oil_display
+      PROPERTIES LABELS gpu TIMEOUT 60
       FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-|VULKAN .error."
       ENVIRONMENT "VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
   endif()

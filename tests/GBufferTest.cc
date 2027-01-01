@@ -1,6 +1,9 @@
 #include "gfx/GlfwVulkan.h"
 
+#include "gfx/Check.h"
 #include "gfx/Context.h"
+#include "gfx/OilPass.h"
+#include "gfx/Readback.h"
 #include "gfx/GeometryPass.h"
 #include "gfx/Mesh.h"
 #include "gfx/Upload.h"
@@ -12,7 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
+#include <string_view>
 #include <stdexcept>
 #include <vector>
 
@@ -21,7 +24,7 @@ namespace {
 using G = gfx::GBuffer;
 constexpr int width = 160, height = 120;
 constexpr int center = (height / 2) * width + width / 2;
-constexpr size_t stride = width * height * 16; // enough even for RGBA32F
+using Oil = gfx::OilPass;
 
 void require(bool ok, char const* message) {
   if (!ok) throw std::runtime_error(message);
@@ -31,7 +34,9 @@ struct Fixture {
   gfx::Context ctx;
   gfx::Meshes meshes;
   gfx::GeometryPass geometry;
-  gfx::Buffer buffer;
+  VkSampler sampler{};
+  Oil oil;
+  gfx::Readback buffer;
   std::vector<std::byte> bytes;
   uint32_t slot = 0;
 
@@ -39,6 +44,8 @@ struct Fixture {
     if (!ctx.device()) return;
     vkDeviceWaitIdle(ctx.device());
     buffer.shutdown(ctx);
+    oil.shutdown(ctx);
+    vkDestroySampler(ctx.device(), sampler, nullptr);
     geometry.shutdown(ctx);
     meshes.quad.shutdown(ctx);
   }
@@ -47,9 +54,13 @@ struct Fixture {
     ctx.init(window, {});
     meshes.quad.init_quad(ctx, ctx.uploader());
     geometry.init(ctx, {width, height}, 2);
-    bytes.resize(stride * G::count);
-    buffer.init(ctx, bytes.size(), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+  }
+
+  void init_oil() {
+    VkSamplerCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    gfx::check_result(vkCreateSampler(ctx.device(), &info, nullptr, &sampler), "test sampler");
+    oil.init(ctx, geometry, 2, sampler, gfx::Method::oil);
   }
 
   void draw(scene::Frame const& frame, scene::Frame const* previous) {
@@ -57,51 +68,28 @@ struct Fixture {
     auto const& targets = geometry.targets(slot);
     auto cb = ctx.uploader().begin(ctx);
     geometry.record(ctx, cb, slot, meshes, frame, previous);
-    for (uint32_t i = 0; i < G::count; ++i) {
-      auto const a = static_cast<G::Attachment>(i);
-      VkImageMemoryBarrier b{};
-      b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-      b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-      b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-      b.oldLayout = G::read_layout(a);
-      b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-      b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-      b.image = targets.image(a).image();
-      b.subresourceRange = {a == G::depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-      vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                           0, 0, nullptr, 0, nullptr, 1, &b);
-      VkBufferImageCopy region{};
-      region.bufferOffset = stride * i;
-      region.imageSubresource = {b.subresourceRange.aspectMask, 0, 0, 1};
-      region.imageExtent = {width, height, 1};
-      vkCmdCopyImageToBuffer(cb, b.image, b.newLayout, buffer.handle(), 1, &region);
+    std::vector<gfx::Image const*> images;
+    for (uint32_t i = 0; i < G::count; ++i) images.push_back(&targets.image(static_cast<G::Attachment>(i)));
+    if (sampler) {
+      oil.record(ctx, cb, slot, frame, {});
+      for (uint32_t i = 0; i < Oil::map_count; ++i) images.push_back(&oil.image(slot, static_cast<Oil::Map>(i)));
     }
-    VkBufferMemoryBarrier host{};
-    host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-    host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-    host.srcQueueFamilyIndex = host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    host.buffer = buffer.handle();
-    host.size = VK_WHOLE_SIZE;
-    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                         0, 0, nullptr, 1, &host, 0, nullptr);
+    buffer.record(ctx, cb, images);
     ctx.uploader().end_and_submit(ctx, cb);
-    buffer.download(ctx, bytes.data(), bytes.size());
+    bytes = buffer.download(ctx);
   }
 
   template<typename T>
   T read(G::Attachment a, int pixel = center) const {
-    T value;
-    std::memcpy(&value, bytes.data() + stride * a + pixel * sizeof(T), sizeof(T));
-    return value;
+    return buffer.plane(bytes, a).read<T>(pixel);
   }
 
   glm::vec4 rgba(G::Attachment a, int pixel = center) const {
-    if (geometry.targets(slot).image(a).format() == VK_FORMAT_R32G32B32A32_SFLOAT) {
-      return read<glm::vec4>(a, pixel);
-    }
-    auto const halves = read<glm::uvec2>(a, pixel);
-    return {glm::unpackHalf2x16(halves.x), glm::unpackHalf2x16(halves.y)};
+    return buffer.plane(bytes, a).rgba(pixel);
+  }
+
+  gfx::PixelPlane paint(Oil::Map map) const {
+    return buffer.plane(bytes, G::count + size_t(map));
   }
 
   float depth(int pixel = center) const {
@@ -194,6 +182,60 @@ void compare(Fixture& gpu, char const* name, scene::Frame const& current, scene:
   require(checked > 1000 && maximum < 0.001, "Projection differs from CPU reference");
 }
 
+void check_oil(GLFWwindow* window) {
+  Fixture gpu;
+  gpu.init(window);
+  gpu.init_oil();
+  auto base = plane();
+  gpu.draw(base, nullptr);
+  auto a = gpu.paint(Oil::attributes);
+  auto vertical = a.rgba(56 * width + 79);
+  auto horizontal = a.rgba(59 * width + 84);
+  require(vertical.x < -0.99f && horizontal.x > 0.99f &&
+          vertical.w > 0.99f && horizontal.w > 0.99f, "Brush must follow the checker tangent");
+  auto flat = a.rgba(56 * width + 84);
+  require(flat.w == 0 && flat.x == 1 && flat.y == 0 && flat.z > horizontal.z &&
+          std::abs(std::exp(flat.z) - 4.5f * height / 1080) < 0.001f, "Flat fallback and scaled width");
+
+  auto const first = gpu.bytes;
+  gpu.draw(base, &base);
+  auto first_map = [&](Oil::Map map) { return gpu.buffer.plane(first, G::count + size_t(map)); };
+  require(std::ranges::equal(gpu.paint(Oil::result).bytes, first_map(Oil::result).bytes),
+          "B0 changed between slots or with previous transforms");
+  gpu.draw(plane({}, {0.4f, 0}), &base);
+  for (int y = 32; y < 88; ++y) {
+    for (int x = 36; x < 124; ++x) {
+      auto i = y * width + x;
+      float const delta = first_map(Oil::noise).read<float>(i) - gpu.paint(Oil::noise).read<float>(i + 8);
+      require(std::abs(delta) < 0.002f, "Local noise did not track the object");
+    }
+  }
+  base.seed++;
+  gpu.draw(base, nullptr);
+  require(!std::ranges::equal(gpu.paint(Oil::noise).bytes, first_map(Oil::noise).bytes), "Seed ignored");
+
+  // Overlap two constant colors with a sharp ID discontinuity.
+  base.objects[0].material.surface = scene::Surface::uniform;
+  auto front = base.objects[0];
+  front.id++;
+  front.model = glm::scale(front.model, glm::vec3(0.4f));
+  front.model[3].z = 1;
+  front.material.color = {1, 0, 0};
+  front.material.fallback_angle = glm::radians(45.f);
+  base.objects.push_back(front);
+  gpu.draw(base, nullptr);
+  auto const attrs = gpu.paint(Oil::attributes);
+  require(attrs.rgba(center).y > 0.999f, "Per-material fallback");
+  for (int i = 0; i < width * height; ++i) {
+    auto q = attrs.rgba(i);
+    require(q.w == 0 && std::isfinite(q.z) && gpu.paint(Oil::tensor).rgba(i) == glm::vec4(0),
+            "Tensor crossed an object boundary");
+    auto c = gpu.paint(Oil::result).rgba(i);
+    require(std::isfinite(c.x + c.y + c.z), "Nonfinite oil color");
+    if (gpu.read<uint32_t>(G::id, i) == 0) require(c == gpu.rgba(G::color, i), "Background changed");
+  }
+}
+
 void run(GLFWwindow* window) {
   Fixture gpu;
   gpu.init(window);
@@ -211,7 +253,7 @@ void run(GLFWwindow* window) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
 #if GLFW_VERSION_MAJOR > 3 || (GLFW_VERSION_MAJOR == 3 && GLFW_VERSION_MINOR >= 4)
   glfwInitVulkanLoader(vkGetInstanceProcAddr);
 #endif
@@ -222,7 +264,8 @@ int main() {
   int result = 0;
   try {
     require(window, "GLFW window creation failed");
-    run(window);
+    if (argc == 2 && std::string_view(argv[1]) == "--oil") check_oil(window);
+    else run(window);
   } catch (std::exception const& e) {
     std::fprintf(stderr, "G-buffer test failed: %s\n", e.what());
     result = 1;
