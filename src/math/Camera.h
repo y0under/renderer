@@ -11,7 +11,7 @@ public:
   void set_perspective(float fovy_radians, float near_z, float far_z);
   void set_look_at(glm::vec3 eye, glm::vec3 center, glm::vec3 up);
 
-  // Vulkan clip space adjustment included (proj[1][1] *= -1).
+  // Right-handed view, Vulkan NDC depth [0, 1], Y down.
   glm::mat4 mvp(float aspect, glm::mat4 const& model) const;
 
 private:

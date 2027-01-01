@@ -28,6 +28,7 @@ target_include_directories(app PRIVATE
 
 target_link_libraries(app PRIVATE
   glfw
+  glm::glm
   Vulkan::Vulkan)
 
 if (CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
@@ -76,3 +77,11 @@ target_compile_definitions(app PRIVATE
   GFX_SHADER_VERT_PATH="${VERT_SPV}"
   GFX_SHADER_FRAG_PATH="${FRAG_SPV}"
 )
+
+include(CTest)
+if (BUILD_TESTING)
+  add_executable(camera_test tests/CameraTest.cc src/math/Camera.cc)
+  target_include_directories(camera_test PRIVATE src)
+  target_link_libraries(camera_test PRIVATE glm::glm)
+  add_test(NAME camera_projection COMMAND camera_test)
+endif()

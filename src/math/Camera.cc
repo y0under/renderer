@@ -1,6 +1,7 @@
 #include "math/Camera.h"
 
-#include <glm/gtc/matrix_transform.hpp>
+#include <glm/ext/matrix_clip_space.hpp>
+#include <glm/ext/matrix_transform.hpp>
 
 namespace math {
 
@@ -17,10 +18,10 @@ void Camera::set_look_at(glm::vec3 eye, glm::vec3 center, glm::vec3 up) {
 }
 
 glm::mat4 Camera::mvp(float aspect, glm::mat4 const& model) const {
-  glm::mat4 const view = glm::lookAt(eye_, center_, up_);
-  glm::mat4 proj = glm::perspective(fovy_, aspect, near_z_, far_z_);
+  glm::mat4 const view = glm::lookAtRH(eye_, center_, up_);
+  glm::mat4 proj = glm::perspectiveRH_ZO(fovy_, aspect, near_z_, far_z_);
 
-  // Vulkan NDC: Y inverted compared to OpenGL conventions used by glm::perspective.
+  // The renderer uses a positive-height Vulkan viewport.
   proj[1][1] *= -1.0f;
 
   return proj * view * model;
