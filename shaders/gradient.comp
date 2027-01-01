@@ -2,7 +2,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D colorMap;
 layout(binding = 1) uniform usampler2D idMap;
-layout(binding = 2, rgba16f) uniform writeonly image2D gradientMap;
+layout(binding = 2, PAINT_RGBA) uniform writeonly image2D gradientMap;
 
 float luma(ivec2 p) {
     return dot(texelFetch(colorMap, p, 0).rgb, vec3(0.2126, 0.7152, 0.0722));

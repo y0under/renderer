@@ -66,7 +66,8 @@ def run(directory, start, count, performance=False):
     assert len(state["images"]) == 12
     arrays = {name: read_array(frame / name) for name in state["images"]}
     ids = [value for value, in struct.iter_unpack("<I", arrays["id.npy"][1])]
-    attrs = list(struct.iter_unpack("<4e", arrays["attributes.npy"][1]))
+    metadata, data = arrays["attributes.npy"]
+    attrs = list(struct.iter_unpack({"<f2": "<4e", "<f4": "<4f"}[metadata["descr"]], data))
     for obj, region in [(1, "uniform"), (2, "pattern"), (3, "shaded")]:
         row, = [r for r in stats if int(r["frame"]) == 1 and int(r["object_id"]) == obj]
         values = [a for a, oid in zip(attrs, ids) if oid == obj]

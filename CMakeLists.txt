@@ -62,15 +62,22 @@ set(SHADER_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
 set(SHADER_BIN_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders/compiled)
 file(MAKE_DIRECTORY ${SHADER_BIN_DIR})
 
-set(SHADERS mesh.vert mesh.frag geometry.vert geometry.frag display.vert display.frag
-  copy.comp gradient.comp tensor.comp attributes.comp noise.comp height.comp compose.comp)
-foreach(shader IN LISTS SHADERS)
-  set(output "${SHADER_BIN_DIR}/${shader}.spv")
+function(compile_shader source binary)
+  set(output "${SHADER_BIN_DIR}/${binary}.spv")
   add_custom_command(OUTPUT "${output}"
-    COMMAND "${GLSLC}" --target-env=vulkan1.1 "${SHADER_SRC_DIR}/${shader}" -o "${output}"
-    DEPENDS "${SHADER_SRC_DIR}/${shader}" "${SHADER_SRC_DIR}/output.glsl" "${SHADER_SRC_DIR}/oil.glsl"
+    COMMAND "${GLSLC}" --target-env=vulkan1.1 ${ARGN} "${SHADER_SRC_DIR}/${source}" -o "${output}"
+    DEPENDS "${SHADER_SRC_DIR}/${source}" "${SHADER_SRC_DIR}/output.glsl" "${SHADER_SRC_DIR}/oil.glsl"
     VERBATIM)
-  list(APPEND SPIRV_FILES "${output}")
+  set(SPIRV_FILES ${SPIRV_FILES} "${output}" PARENT_SCOPE)
+endfunction()
+
+foreach(shader IN ITEMS mesh.vert mesh.frag geometry.vert geometry.frag display.vert display.frag
+                        noise.comp height.comp)
+  compile_shader(${shader} ${shader})
+endforeach()
+foreach(kernel IN ITEMS copy gradient tensor attributes compose)
+  compile_shader(${kernel}.comp ${kernel}.comp -DPAINT_RGBA=rgba16f)
+  compile_shader(${kernel}.comp ${kernel}.wide.comp -DPAINT_RGBA=rgba32f)
 endforeach()
 add_custom_target(shaders ALL DEPENDS ${SPIRV_FILES})
 add_dependencies(renderer_core shaders)

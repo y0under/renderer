@@ -41,11 +41,17 @@ PaintParams pack(scene::Frame const& frame, OilSettings settings, uint32_t heigh
   return data;
 }
 
-void create_map(Context const& ctx, Image& image, VkExtent2D extent, VkFormat format) {
-  constexpr VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
-                                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-  Image::choose_format(ctx, extent, usage, {format});
-  image.init_2d(ctx, extent, format, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+constexpr VkImageUsageFlags map_usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
+                                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+
+VkFormat map_format(Context const& ctx, VkExtent2D extent, std::initializer_list<VkFormat> candidates) {
+  auto const format = Image::choose_format(ctx, extent, map_usage, candidates);
+  VkFormatProperties p{};
+  vkGetPhysicalDeviceFormatProperties(ctx.physical_device(), format, &p);
+  std::fprintf(stderr, "[oil] %s sampled+storage+transfer_src optimal=0x%x linear=%d\n",
+               image_format(format).name, p.optimalTilingFeatures,
+               !!(p.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT));
+  return format;
 }
 
 } // namespace
@@ -63,30 +69,36 @@ void OilPass::init(Context const& ctx, GeometryPass const& geometry, uint32_t sl
   std::fprintf(stderr, "[oil] storageImages/stage=%u groups=%ux%u\n", limits.maxPerStageDescriptorStorageImages,
                limits.maxComputeWorkGroupCount[0], limits.maxComputeWorkGroupCount[1]);
 
+  auto const extent = geometry.targets(0).extent();
+  auto const rgba = map_format(ctx, extent, {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT});
+  std::string const suffix = rgba == VK_FORMAT_R16G16B16A16_SFLOAT ? ".comp" : ".wide.comp";
   slots_.resize(slots);
   if (method == Method::copy) {
-    copy_.init(ctx, "copy.comp", slots, 1, 1);
+    copy_.init(ctx, "copy" + suffix, slots, 1, 1);
   } else {
-    gradient_.init(ctx, "gradient.comp", slots, 2, 1);
-    tensor_.init(ctx, "tensor.comp", slots, 2, 1);
-    attributes_.init(ctx, "attributes.comp", slots, 2, 1, true);
+    map_format(ctx, extent, {VK_FORMAT_R32_SFLOAT});
+    gradient_.init(ctx, "gradient" + suffix, slots, 2, 1);
+    tensor_.init(ctx, "tensor" + suffix, slots, 2, 1);
+    attributes_.init(ctx, "attributes" + suffix, slots, 2, 1, true);
     noise_.init(ctx, "noise.comp", slots, 2, 1, true);
     height_.init(ctx, "height.comp", slots, 3, 1, true);
-    compose_.init(ctx, "compose.comp", slots, 3, 2, true);
+    compose_.init(ctx, "compose" + suffix, slots, 3, 2, true);
   }
   for (uint32_t i = 0; i < slots; ++i) {
     auto const& g = geometry.targets(i);
     auto& maps = slots_[i].maps;
     if (method == Method::copy) {
-      create_map(ctx, maps[result], g.extent(), VK_FORMAT_R16G16B16A16_SFLOAT);
+      maps[result].init_2d(ctx, extent, rgba, map_usage, VK_IMAGE_ASPECT_COLOR_BIT);
       copy_.bind(ctx, i, sampler, {&g.image(GBuffer::color)}, {&maps[result]});
       continue;
     }
     auto const* id = &g.image(GBuffer::id);
     for (auto map : {result, gradient, tensor, attributes, lighting}) {
-      create_map(ctx, maps[map], g.extent(), VK_FORMAT_R16G16B16A16_SFLOAT);
+      maps[map].init_2d(ctx, extent, rgba, map_usage, VK_IMAGE_ASPECT_COLOR_BIT);
     }
-    for (auto map : {noise, height}) create_map(ctx, maps[map], g.extent(), VK_FORMAT_R32_SFLOAT);
+    for (auto map : {noise, height}) {
+      maps[map].init_2d(ctx, extent, VK_FORMAT_R32_SFLOAT, map_usage, VK_IMAGE_ASPECT_COLOR_BIT);
+    }
     auto& params = slots_[i].uniform;
     params.init_uniform(ctx, sizeof(PaintParams));
     gradient_.bind(ctx, i, sampler, {&g.image(GBuffer::color), id}, {&maps[gradient]});

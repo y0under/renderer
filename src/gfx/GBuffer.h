@@ -25,10 +25,6 @@ public:
   VkFramebuffer framebuffer() const { return framebuffer_; }
   VkExtent2D extent() const { return images_[color].extent(); }
   Image const& image(Attachment a) const { return images_.at(a); }
-  static VkImageLayout read_layout(Attachment a) {
-    return a == depth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
-                      : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  }
 
 private:
   std::array<Image, count> images_;
