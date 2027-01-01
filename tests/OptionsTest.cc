@@ -38,5 +38,15 @@ int main() {
     std::fprintf(stderr, "Wrong replay options\n");
     return 1;
   }
+  auto const b0 = parse({"--scene", "S1", "--method", "B0", "--brush-width", "5.5", "--gloss", "0"});
+  auto const debug = parse({"--scene", "S3", "--view", "noise"});
+  if (!b0 || b0->view != gfx::View::oil || b0->paint.brush.x != 5.5f || b0->paint.shading.z != 0 ||
+      !debug || debug->method != gfx::Method::oil || parse({"--method", "B0"}) ||
+      parse({"--scene", "S1", "--method", "B2"}) || parse({"--scene", "S1", "--brush-width", "0"}) ||
+      parse({"--scene", "S4", "--view", "copy", "--method", "B0"}) ||
+      parse({"--scene", "S1", "--relief", "nan"}) || parse({"--scene", "S1", "--gloss", "1.1"})) {
+    std::fprintf(stderr, "Wrong paint options\n");
+    return 1;
+  }
   return 0;
 }

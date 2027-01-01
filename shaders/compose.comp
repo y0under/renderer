@@ -1,0 +1,42 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define PARAMS_BINDING 5
+#include "oil.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D colorMap;
+layout(binding = 1) uniform sampler2D heightMap;
+layout(binding = 2) uniform usampler2D idMap;
+layout(binding = 3, rgba16f) uniform writeonly image2D oilMap;
+layout(binding = 4, rgba16f) uniform writeonly image2D lightingMap;
+
+float heightAt(ivec2 q, uint id, float center) {
+    if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, textureSize(heightMap, 0)))) return center;
+    return texelFetch(idMap, q, 0).r == id ? texelFetch(heightMap, q, 0).r : center;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(oilMap);
+    if (any(greaterThanEqual(p, size))) return;
+    uint id = texelFetch(idMap, p, 0).r;
+    vec3 color = texelFetch(colorMap, p, 0).rgb;
+    vec4 components = vec4(0);
+    if (id != 0u) {
+        float center = texelFetch(heightMap, p, 0).r;
+        ivec2 dx = ivec2(1, 0), dy = ivec2(0, 1);
+        vec2 grad = 0.5 * vec2(heightAt(p + dx, id, center) - heightAt(p - dx, id, center),
+                               heightAt(p + dy, id, center) - heightAt(p - dy, id, center));
+        vec3 n = normalize(vec3(-grad * params.light.w * float(size.y) / 1080.0, 1.0));
+        vec3 light = normalize(params.light.xyz);
+        vec3 halfVector = normalize(light + vec3(0, 0, 1));
+        vec4 k = params.shading;
+        float diffuse = k.y * max(0.0, dot(n, light));
+        float specular = k.z * pow(max(0.0, dot(n, halfVector)), k.w);
+        color = color * (k.x + diffuse) + vec3(specular);
+        // The pseudo-normal has positive Z. Keep it separate from the mesh normal.
+        components = vec4(n.xy, diffuse, specular);
+    }
+    imageStore(lightingMap, p, components);
+    imageStore(oilMap, p, vec4(color, 1));
+}

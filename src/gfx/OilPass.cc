@@ -70,6 +70,9 @@ void OilPass::init(Context const& ctx, GeometryPass const& geometry, uint32_t sl
     gradient_.init(ctx, "gradient.comp", slots, 2, 1);
     tensor_.init(ctx, "tensor.comp", slots, 2, 1);
     attributes_.init(ctx, "attributes.comp", slots, 2, 1, true);
+    noise_.init(ctx, "noise.comp", slots, 2, 1, true);
+    height_.init(ctx, "height.comp", slots, 3, 1, true);
+    compose_.init(ctx, "compose.comp", slots, 3, 2, true);
   }
   for (uint32_t i = 0; i < slots; ++i) {
     auto const& g = geometry.targets(i);
@@ -80,13 +83,19 @@ void OilPass::init(Context const& ctx, GeometryPass const& geometry, uint32_t sl
       continue;
     }
     auto const* id = &g.image(GBuffer::id);
-    create_map(ctx, maps[gradient], g.extent(), VK_FORMAT_R16G16B16A16_SFLOAT);
-    create_map(ctx, maps[tensor], g.extent(), VK_FORMAT_R16G16B16A16_SFLOAT);
-    create_map(ctx, maps[attributes], g.extent(), VK_FORMAT_R16G16B16A16_SFLOAT);
-    slots_[i].uniform.init_uniform(ctx, sizeof(PaintParams));
+    for (auto map : {result, gradient, tensor, attributes, lighting}) {
+      create_map(ctx, maps[map], g.extent(), VK_FORMAT_R16G16B16A16_SFLOAT);
+    }
+    for (auto map : {noise, height}) create_map(ctx, maps[map], g.extent(), VK_FORMAT_R32_SFLOAT);
+    auto& params = slots_[i].uniform;
+    params.init_uniform(ctx, sizeof(PaintParams));
     gradient_.bind(ctx, i, sampler, {&g.image(GBuffer::color), id}, {&maps[gradient]});
     tensor_.bind(ctx, i, sampler, {&maps[gradient], id}, {&maps[tensor]});
-    attributes_.bind(ctx, i, sampler, {&maps[tensor], id}, {&maps[attributes]}, &slots_[i].uniform);
+    attributes_.bind(ctx, i, sampler, {&maps[tensor], id}, {&maps[attributes]}, &params);
+    noise_.bind(ctx, i, sampler, {&g.image(GBuffer::depth), id}, {&maps[noise]}, &params);
+    height_.bind(ctx, i, sampler, {&maps[noise], &maps[attributes], id}, {&maps[height]}, &params);
+    compose_.bind(ctx, i, sampler, {&g.image(GBuffer::color), &maps[height], id},
+                  {&maps[result], &maps[lighting]}, &params);
   }
 }
 
@@ -99,6 +108,9 @@ void OilPass::record(Context const& ctx, VkCommandBuffer cb, uint32_t slot, scen
     gradient_.record(cb, slot);
     tensor_.record(cb, slot);
     attributes_.record(cb, slot);
+    noise_.record(cb, slot);
+    height_.record(cb, slot);
+    compose_.record(cb, slot);
   }
 }
 
@@ -109,6 +121,11 @@ Image const& OilPass::display(uint32_t slot, View view) const {
   case View::axis:
   case View::width:
   case View::confidence: return image(slot, attributes);
+  case View::noise: return image(slot, noise);
+  case View::height: return image(slot, height);
+  case View::paint_normal:
+  case View::diffuse:
+  case View::specular: return image(slot, lighting);
   default: return image(slot, result);
   }
 }
@@ -118,6 +135,9 @@ void OilPass::shutdown(Context const& ctx) {
   gradient_.shutdown(ctx);
   tensor_.shutdown(ctx);
   attributes_.shutdown(ctx);
+  noise_.shutdown(ctx);
+  height_.shutdown(ctx);
+  compose_.shutdown(ctx);
   for (auto& slot : slots_) {
     slot.uniform.shutdown(ctx);
     for (auto& image : slot.maps) image.shutdown(ctx);

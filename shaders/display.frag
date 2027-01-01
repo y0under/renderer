@@ -13,7 +13,7 @@ layout(location = 0) out vec4 outColor;
 
 vec3 inspectPixel(ivec2 p) {
     if (display.view == 0u) return texelFetch(colorMap, p, 0).rgb;
-    if (display.view == 6u) return texelFetch(processedMap, p, 0).rgb;
+    if (display.view == 6u || display.view == 17u) return texelFetch(processedMap, p, 0).rgb;
     uint id = texelFetch(idMap, p, 0).r;
     if (id == 0u) return vec3(0.0);
     if (display.view == 7u) {
@@ -33,6 +33,13 @@ vec3 inspectPixel(ivec2 p) {
         return vec3(exp(texelFetch(processedMap, p, 0).z) / (8.0 * scale));
     }
     if (display.view == 11u) return vec3(texelFetch(processedMap, p, 0).w);
+    if (display.view == 12u || display.view == 13u) return vec3(texelFetch(processedMap, p, 0).r);
+    if (display.view == 14u) {
+        vec2 xy = texelFetch(processedMap, p, 0).xy;
+        return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))) * 0.5 + 0.5;
+    }
+    if (display.view == 15u) return vec3(texelFetch(processedMap, p, 0).z);
+    if (display.view == 16u) return vec3(texelFetch(processedMap, p, 0).w);
     if (display.view == 1u) return texelFetch(normalMap, p, 0).xyz * 0.5 + 0.5;
     if (display.view == 2u) {
         vec2 pixels = texelFetch(motionMap, p, 0).rg * vec2(textureSize(motionMap, 0));

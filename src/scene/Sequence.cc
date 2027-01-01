@@ -22,13 +22,17 @@ Object panel(uint32_t id, glm::vec3 center, float width, float height, Material 
   auto m = glm::translate(glm::mat4(1), center);
   m = glm::rotate(m, tilt, {1, 0, 0});
   // The source quad spans 1.2 by 0.8 in local XY.
+  material.noise_scale *= width / 1.2f;
   return {id, Shape::quad, glm::scale(m, {width / 1.2f, height / 0.8f, 1}), material};
 }
 
 Object model(ModelFit const& fit, uint32_t id, float x, float z, float size, float yaw, glm::vec3 color) {
   auto m = glm::translate(glm::mat4(1), {x, floor_y + fit.half_height * size, z});
   m = glm::rotate(m, yaw, {0, 1, 0});
-  return {id, Shape::model, glm::scale(m, glm::vec3(size)) * fit.transform, {color}};
+  // Preserve the same lattice density in fitted local units for small and large OBJ files.
+  Material material{color};
+  material.noise_scale *= fit.transform[0][0];
+  return {id, Shape::model, glm::scale(m, glm::vec3(size)) * fit.transform, material};
 }
 
 } // namespace

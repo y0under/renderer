@@ -158,7 +158,7 @@ struct RenderSession {
 
     sc.init(ctx, window);
     bool const replay = options.sequence.id != scene::SceneId::preview;
-    rd.init(ctx, sc, replay, options.method);
+    rd.init(ctx, sc, replay, options.method, options.paint);
     if (replay) {
       meshes.quad.init_quad(ctx, ctx.uploader());
       auto const& seq = options.sequence;
@@ -232,6 +232,19 @@ struct RenderSession {
         for (size_t i = 0; i < 6; ++i) {
           if (glfwGetKey(window, GLFW_KEY_1 + int(i)) == GLFW_PRESS) view = static_cast<gfx::View>(i);
         }
+        if (options.method == gfx::Method::oil) {
+          using enum gfx::View;
+          static constexpr std::pair<int, gfx::View> keys[] = {
+            {GLFW_KEY_7, oil}, {GLFW_KEY_8, axis}, {GLFW_KEY_9, width}, {GLFW_KEY_0, confidence},
+            {GLFW_KEY_G, gradient}, {GLFW_KEY_T, tensor}, {GLFW_KEY_N, noise}, {GLFW_KEY_H, height},
+            {GLFW_KEY_P, paint_normal}, {GLFW_KEY_D, diffuse}, {GLFW_KEY_S, specular}
+          };
+          for (auto [key, selected] : keys) {
+            if (glfwGetKey(window, key) == GLFW_PRESS) view = selected;
+          }
+        } else if (options.method == gfx::Method::copy && glfwGetKey(window, GLFW_KEY_7) == GLFW_PRESS) {
+          view = gfx::View::copy;
+        }
         next_camera = update_camera(window, camera);
         frame = sequence.frame(options.start_frame + rd.submitted_count(), aspect, fit, next_camera);
       }
@@ -256,8 +269,10 @@ int main(int argc, char** argv) {
     std::fprintf(help ? stdout : stderr,
         "Usage: %s [--mode quality|performance] [--frames N] [scene options] [--] [model.obj]\n"
         "Scene options: --scene S0..S5 [--start-frame 0..599] [--seed N]\n"
-        "               [--view color|normal|motion|id|depth|validity|copy|gradient|tensor|axis|width|confidence]\n"
-        "               [--no-board (S4)] [--light-frame N --cut-frame N (S5)]\n", argv[0]);
+        "               [--no-board (S4)] [--light-frame N --cut-frame N (S5)]\n"
+        "               [--method B0] [--brush-width 1..8] [--relief 0..32] [--gloss 0..1] [--paint-angle degrees]\n"
+        "               [--view color|normal|motion|id|depth|validity|copy|gradient|tensor|axis|width|confidence|\n"
+        "                       noise|height|paint-normal|diffuse|specular|oil]\n", argv[0]);
     return help ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   set_glfw_callbacks();

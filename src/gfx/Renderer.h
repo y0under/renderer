@@ -35,7 +35,7 @@ public:
 
   std::uint64_t submitted_count() const { return history_.submitted_count(); }
 
-  void init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method);
+  void init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method, OilSettings settings);
   void shutdown(Context const& ctx) noexcept;
 
   // Handle either recreation request before drawing again, once the window is drawable.

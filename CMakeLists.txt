@@ -60,7 +60,7 @@ set(SHADER_BIN_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders/compiled)
 file(MAKE_DIRECTORY ${SHADER_BIN_DIR})
 
 set(SHADERS mesh.vert mesh.frag geometry.vert geometry.frag display.vert display.frag
-  copy.comp gradient.comp tensor.comp attributes.comp)
+  copy.comp gradient.comp tensor.comp attributes.comp noise.comp height.comp compose.comp)
 foreach(shader IN LISTS SHADERS)
   set(output "${SHADER_BIN_DIR}/${shader}.spv")
   add_custom_command(OUTPUT "${output}"
@@ -84,7 +84,9 @@ if (BUILD_TESTING)
       --light-frame 2 --cut-frame 4 --frames 8 "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
     add_test(NAME compute_copy COMMAND app --scene S1 --view copy --frames 5
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
-    set_tests_properties(gbuffer_projection gbuffer_display compute_copy PROPERTIES LABELS gpu TIMEOUT 60
+    add_test(NAME oil_display COMMAND app --scene S1 --method B0 --frames 5
+      "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
+    set_tests_properties(gbuffer_projection gbuffer_display compute_copy oil_display PROPERTIES LABELS gpu TIMEOUT 60
       FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-|VULKAN .error."
       ENVIRONMENT "VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
   endif()

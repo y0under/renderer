@@ -1,0 +1,46 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define PARAMS_BINDING 3
+#include "oil.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D depthMap;
+layout(binding = 1) uniform usampler2D idMap;
+layout(binding = 2, r32f) uniform writeonly image2D noiseMap;
+
+// One lattice per object, independent of camera, screen resolution and frame.
+float lattice(ivec3 cell, uint key) {
+    uvec3 c = uvec3(cell) * uvec3(0x8da6b343u, 0xd8163841u, 0xcb1ab31fu);
+    uint h = c.x ^ c.y ^ c.z ^ key;
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    return float((h ^ (h >> 16u)) >> 8u) / 16777216.0;
+}
+
+float valueNoise(vec3 pos, uint key) {
+    ivec3 base = ivec3(floor(pos));
+    vec3 f = fract(pos);
+    f = f * f * (3.0 - 2.0 * f);
+    vec4 row;
+    for (int i = 0; i < 4; ++i) {
+        ivec3 c = base + ivec3(0, i & 1, i >> 1);
+        row[i] = mix(lattice(c, key), lattice(c + ivec3(1, 0, 0), key), f.x);
+    }
+    return mix(mix(row.x, row.y, f.y), mix(row.z, row.w, f.y), f.z);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(noiseMap);
+    if (any(greaterThanEqual(p, size))) return;
+    uint id = texelFetch(idMap, p, 0).r;
+    float value = 0.0;
+    if (id != 0u) {
+        uint idx = objectIndex(id);
+        vec2 ndc = (vec2(p) + 0.5) * 2.0 / vec2(size) - 1.0;
+        vec4 local = params.objects[idx].localFromClip * vec4(ndc, texelFetch(depthMap, p, 0).r, 1.0);
+        vec3 pos = (local.xyz / local.w) * params.objects[idx].axisNoise.z;
+        value = valueNoise(pos, params.frame.x ^ (id * 0x9e3779b9u));
+    }
+    imageStore(noiseMap, p, vec4(value));
+}

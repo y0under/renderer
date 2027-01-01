@@ -1,10 +1,14 @@
 #pragma once
 
+#include "gfx/OilSettings.h"
 #include "gfx/View.h"
 #include "scene/Sequence.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
+#include <cmath>
+#include <cstdlib>
 #include <optional>
 #include <set>
 #include <span>
@@ -16,6 +20,7 @@ struct Options {
   scene::Sequence sequence;
   gfx::View view = gfx::View::color;
   gfx::Method method = gfx::Method::geometry;
+  gfx::OilSettings paint;
   uint32_t start_frame = 0;
   uint32_t frames = 0; // Unlimited unless --frames is supplied.
 };
@@ -49,6 +54,26 @@ inline std::optional<Options> parse_options(std::span<char const* const> args) {
     if (arg == "--mode") {
       if (value != "quality" && value != "performance") return std::nullopt;
       options.performance = value == "performance";
+    } else if (arg == "--method") {
+      if (value != "B0") return std::nullopt;
+      options.method = gfx::Method::oil;
+    } else if (arg == "--brush-width" || arg == "--relief" || arg == "--gloss" || arg == "--paint-angle") {
+      // argv supplies null-terminated strings. The macOS runtime may only export integer from_chars.
+      if (value.empty() || value.find_first_not_of("0123456789+-.eE") != value.npos) return std::nullopt;
+      char* end = nullptr;
+      errno = 0;
+      float const x = std::strtof(value.data(), &end);
+      if (errno == ERANGE || end != value.data() + value.size() || !std::isfinite(x)) return std::nullopt;
+      if (arg == "--brush-width" && x >= 1 && x <= 8) options.paint.brush.x = x;
+      else if (arg == "--relief" && x >= 0 && x <= 32) options.paint.light.w = x;
+      else if (arg == "--gloss" && x >= 0 && x <= 1) options.paint.shading.z = x;
+      else if (arg == "--paint-angle" && std::abs(x) <= 360) {
+        auto& l = options.paint.light;
+        float const radius = std::hypot(l.x, l.y);
+        l.x = radius * std::cos(glm::radians(x));
+        l.y = radius * std::sin(glm::radians(x));
+      } else return std::nullopt;
+      options.method = gfx::Method::oil;
     } else if (arg == "--scene") {
       if (value.size() != 2 || value[0] != 'S' || value[1] < '0' || value[1] > '5') return std::nullopt;
       options.sequence.id = static_cast<scene::SceneId>(int(scene::SceneId::S0) + (value[1] - '0'));
@@ -70,10 +95,15 @@ inline std::optional<Options> parse_options(std::span<char const* const> args) {
     }
   }
   auto const& seq = options.sequence;
-  if (options.view == gfx::View::copy) options.method = gfx::Method::copy;
+  if (options.view == gfx::View::copy) {
+    if (options.method == gfx::Method::oil) return std::nullopt;
+    options.method = gfx::Method::copy;
+  }
   if (options.view > gfx::View::copy) options.method = gfx::Method::oil;
+  if (options.method == gfx::Method::oil && !seen.contains("--view")) options.view = gfx::View::oil;
   if (seq.id == scene::SceneId::preview &&
-      (seen.contains("--seed") || seen.contains("--view") || seen.contains("--start-frame"))) return std::nullopt;
+      (options.method != gfx::Method::geometry || seen.contains("--seed") ||
+       seen.contains("--view") || seen.contains("--start-frame"))) return std::nullopt;
   if (!seq.board && seq.id != scene::SceneId::S4) return std::nullopt;
   if (seq.id != scene::SceneId::S5 && (seen.contains("--light-frame") || seen.contains("--cut-frame"))) {
     return std::nullopt;

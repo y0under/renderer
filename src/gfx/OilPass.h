@@ -9,7 +9,7 @@ namespace gfx {
 
 class OilPass {
 public:
-  enum Map : uint32_t { result, gradient, tensor, attributes, map_count };
+  enum Map : uint32_t { result, gradient, tensor, attributes, noise, height, lighting, map_count };
 
   void init(Context const& ctx, GeometryPass const& geometry, uint32_t slots, VkSampler sampler, Method method);
   void record(Context const& ctx, VkCommandBuffer cb, uint32_t slot, scene::Frame const& frame,
@@ -27,6 +27,7 @@ private:
   Method method_ = Method::geometry;
   ComputePass copy_;
   ComputePass gradient_, tensor_, attributes_;
+  ComputePass noise_, height_, compose_;
 };
 
 } // namespace gfx

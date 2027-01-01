@@ -33,8 +33,10 @@ void vk_check(VkResult r, char const* what) {
 Renderer::~Renderer() {
 }
 
-void Renderer::init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method) {
+void Renderer::init(Context const& ctx, Swapchain const& sc, bool use_gbuffer, Method method,
+                    OilSettings settings) {
   method_ = method;
+  settings_ = settings;
   use_gbuffer_ = use_gbuffer;
   create_command_pool(ctx);
   allocate_command_buffers(ctx, kMaxFramesInFlight);
