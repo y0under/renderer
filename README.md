@@ -2,7 +2,7 @@
 
 Vulkan 1.1 で OBJ を描画します。通常表示はモデル空間の法線を色で示し、
 WASD で回転、Q / E で拡大・縮小できます。
-`--scene` を指定すると、固定刻みでシーンを再生しながら G-buffer を確認できます。
+`--scene` でシーンを固定刻み再生し、`--method B0` で現在フレームの色から油彩を合成します。
 
 ## ビルドと動作確認
 
@@ -60,17 +60,69 @@ build/clang/app --scene S5 --light-frame 180 --cut-frame 420 --view validity
 | 6 | `validity` | 前回位置が投影可能なら緑、前回の変換なしは黄、範囲外・背面は赤、未描画は黒 |
 
 シミュレーションは送信に成功するたびに 1/60 秒ずつ進み、600 フレームで繰り返します。
-`--start-frame` は 0〜599、`--seed` は符号なし32ビット整数（既定173）で、固定模様の位相に使います。
-`--frames N` で送信回数を指定でき、省略時はウィンドウを閉じるまで続きます。
+`--start-frame` は 0〜599、`--seed` は符号なし32ビット整数（既定173）で、固定模様の位相と油彩のノイズに使います。
+`--frames N` で送信回数を指定できます。対話表示では省略するとウィンドウを閉じるまで続きます。
 開始時、ループ先頭、カット、スワップチェーン再作成時には前回の変換を無効にします。
-前回の遮蔽物の判定や油彩合成は後続段階の対象です。
+`--resolution 1280x720` で描画先の画素数を固定できます。省略時はウィンドウのリサイズと高DPI表示に追従します。
+
+## 油彩表示 B0
+
+```sh
+make run BUILD_DIR=build/clang SCENE=S1 METHOD=B0 MODEL=assets/stanford_bunny.obj
+build/clang/app --scene S0 --method B0 --brush-width 4 --relief 3 --gloss 0.2
+build/clang/app --scene S2 --view height --resolution 1920x1080
+```
+
+B0 は時間方向の履歴を使わず、現在の色から筆の軸と幅を決め、物体に固定したノイズで絵具の凹凸を作ります。
+通常表示と G-buffer 表示には Compute を使いません。B0 と `--view copy` には Graphics と Compute に対応した同一キューが必要です。
+
+対話表示で `--method B0` を指定すると、**1 で入力、7 で油彩**を切り替えられます。
+2〜6 も引き続き使えます。以下の `--view` を指定した場合も B0 が有効になります。
+
+| キー | `--view` | 表示内容 |
+|---|---|---|
+| 7 | `oil` | 油彩の完成色（B0 の既定） |
+| 8 | `axis` | 筆の二倍角の2成分と信頼度を RGB に割り当て |
+| 9 | `width` | 筆幅。明るいほど太い |
+| 0 | `confidence` | 方向の信頼度。黒は0 |
+| G / T | `gradient` / `tensor` | 輝度勾配の絶対値 / 平滑化した構造テンソル |
+| N / H | `noise` / `height` | 物体座標の3Dノイズ / 筆の軸に沿って平滑化した高さ |
+| P | `paint-normal` | 絵具の高さから作った擬似法線 |
+| D / S | `diffuse` / `specular` | 絵具の拡散項 / 光沢項 |
+
+`--brush-width` は1080pでの基準幅（1〜8、既定3）、`--relief` は凹凸の強さ（0〜32、既定4）、
+`--gloss` は光沢の係数（0〜1、既定0.24）です。`--paint-angle` は画面右向きを0度、下向きを90度として
+絵具を照らす光の方位を指定します。S5 の照明切替はシーンの光にだけ作用します。
+診断用の `--view copy` は線形入力を Compute でコピーして表示します。B0 と併用できません。
+
+## 記録と計測
+
+```sh
+build/clang/app --scene S1 --method B0 --resolution 1280x720 --frames 120 \
+  --capture 0,60,75 --output build/runs/quality-01 assets/stanford_bunny.obj
+
+cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
+cmake --build build/release --parallel
+build/release/app --scene S1 --method B0 --mode performance --resolution 1280x720 \
+  --output build/runs/performance-01 assets/stanford_bunny.obj
+```
+
+B0 の `--output` には実行ごとに新しいディレクトリか空のディレクトリを指定します。
+記録中は手動カメラとキーによる表示切替を止め、既定で600フレームを送信します。
+`--capture` はクリップ内のフレーム番号（0〜599）をカンマ区切りで指定します。
+例えば `--start-frame 73 --frames 5 --capture 75` は3回目の送信を `captures/2-f75/` に保存します。
+
+- `manifest.json` に実行設定、`timings.csv` にGPUとCPUの時間、`memory.csv` に画像ごとの割当量を記録します。
+- `quality` では毎フレーム、物体ごとの画素数、方向未定義率、平均筆幅、入力からの平均絶対色差を `frames.csv` に出力します。
+- 指定したフレームでは `state.json` と12枚の NumPy 配列を保存します。入力と油彩は `input.npy` と `b0.npy` です。どちらも表示変換前の線形色です。1280×720 の標準書式で1回の保存に約70 MiBを使います。
+- `performance` の記録は油彩完成色を表示し、検証レイヤー、読み戻し、画像保存を無効にします。`--capture` との併用はできません。
 
 ## Vulkanの検証設定
 
 `--mode quality|performance` を通常表示とシーン再生の両方で指定できます。省略時は
 `quality` で、Debug／Releaseともに検証レイヤーとデバッグ出力を有効にします。
-`performance` はインスタンス作成前に両方を無効にします。描画内容は共通で、
-この段階ではGPU時間の集計は行いません。
+`performance` はインスタンス作成前に両方を無効にします。
 
 ```sh
 make run BUILD_DIR=build/clang MODE=performance
@@ -78,11 +130,12 @@ build/clang/app --mode quality assets/model.obj 2>build/clang/validation.log
 ```
 
 起動時にモード、検証設定、GPU、キューファミリー、Compute対応を標準エラーに出力します。
-テスト手順と実機での確認結果は[通常表示の検証記録](docs/validation.md)と
-[G-buffer の検証記録](docs/gbuffer-validation.md)にまとめています。
+テスト手順と実機での確認結果は[通常表示](docs/validation.md)、[G-buffer](docs/gbuffer-validation.md)、
+[油彩 B0 と計測](docs/oil-validation.md)にまとめています。
 
-通常の `make test` ではウィンドウを開かない6件のテストを実行します。
-Vulkan とウィンドウを使える環境では、次の設定で GPU 読み戻しと最終表示の2件も実行できます。
+通常の `make test` ではウィンドウを開かない7件のテストを実行します。
+Vulkan とウィンドウを使える環境では、次の設定で GPU テストも実行できます。
+Python 3 がある場合は標準ライブラリを使った記録の再現性テストが加わり、計13件になります。
 
 ```sh
 cmake -S . -B build/clang -DBUILD_TESTING=ON -DRENDERER_GPU_TESTS=ON
