@@ -94,4 +94,9 @@ if (BUILD_TESTING)
   target_link_libraries(obj_loader_test PRIVATE glm::glm)
   add_test(NAME obj_normals COMMAND obj_loader_test
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/missing_normals.obj")
+
+  add_executable(cube_test tests/CubeTest.cc src/assets/ObjLoader.cc)
+  target_include_directories(cube_test PRIVATE src)
+  target_link_libraries(cube_test PRIVATE glm::glm)
+  add_test(NAME cube_winding COMMAND cube_test "${CMAKE_CURRENT_SOURCE_DIR}/assets/model.obj")
 endif()
