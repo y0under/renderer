@@ -9,7 +9,7 @@ find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(Vulkan REQUIRED)
 
-add_executable(app
+add_library(renderer_core STATIC
   src/assets/ObjLoader.cc
   src/gfx/Buffer.cc
   src/gfx/Context.cc
@@ -24,24 +24,24 @@ add_executable(app
   src/gfx/SceneUniforms.cc
   src/gfx/Swapchain.cc
   src/gfx/Upload.cc
-  src/main.cc
   src/scene/Frame.cc
   src/math/Camera.cc)
 
-target_include_directories(app PRIVATE
+target_include_directories(renderer_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(app PRIVATE
+target_link_libraries(renderer_core PUBLIC
   glfw
   glm::glm
   Vulkan::Vulkan)
 
+add_executable(app src/main.cc)
+target_link_libraries(app PRIVATE renderer_core)
+
 if (CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
-  target_compile_options(app PRIVATE
-    -Wall
-    -Wextra
-    -Wpedantic
-    -pedantic-errors)
+  foreach(target IN ITEMS renderer_core app)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -pedantic-errors)
+  endforeach()
 endif()
 
 
@@ -66,11 +66,20 @@ foreach(shader IN LISTS SHADERS)
   list(APPEND SPIRV_FILES "${output}")
 endforeach()
 add_custom_target(shaders ALL DEPENDS ${SPIRV_FILES})
-add_dependencies(app shaders)
-target_compile_definitions(app PRIVATE GFX_SHADER_DIR="${SHADER_BIN_DIR}")
+add_dependencies(renderer_core shaders)
+target_compile_definitions(renderer_core PRIVATE GFX_SHADER_DIR="${SHADER_BIN_DIR}")
 
 include(CTest)
 if (BUILD_TESTING)
+  option(RENDERER_GPU_TESTS "Run G-buffer checks using a Vulkan device and GLFW display" OFF)
+  if (RENDERER_GPU_TESTS)
+    add_executable(gbuffer_test tests/GBufferTest.cc)
+    target_link_libraries(gbuffer_test PRIVATE renderer_core)
+    add_test(NAME gbuffer_projection COMMAND gbuffer_test)
+    set_tests_properties(gbuffer_projection PROPERTIES LABELS gpu
+      FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+  endif()
+
   add_executable(frame_test tests/FrameTest.cc src/scene/Frame.cc)
   target_include_directories(frame_test PRIVATE src)
   target_link_libraries(frame_test PRIVATE glm::glm)

@@ -123,6 +123,16 @@ void Buffer::upload(Context const& ctx, void const* data, std::size_t size, std:
   vkUnmapMemory(ctx.device(), memory_);
 }
 
+void Buffer::download(Context const& ctx, void* data, std::size_t size) const {
+  if (!data || size == 0 || size > size_) {
+    fail("Buffer::download: invalid destination or size");
+  }
+  void* mapped = nullptr;
+  vk_check(vkMapMemory(ctx.device(), memory_, 0, size, 0, &mapped), "vkMapMemory(readback)");
+  std::memcpy(data, mapped, size);
+  vkUnmapMemory(ctx.device(), memory_);
+}
+
 void Buffer::init_device_local_with_staging(Context const& ctx,
                                             Upload& uploader,
                                             void const* data,

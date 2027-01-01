@@ -32,6 +32,9 @@ public:
   // For HOST_VISIBLE buffers.
   void upload(Context const& ctx, void const* data, std::size_t size, std::size_t offset = 0);
 
+  // After the transfer and HOST_READ barrier have completed on coherent memory.
+  void download(Context const& ctx, void* data, std::size_t size) const;
+
   // Helper: create DEVICE_LOCAL buffer and fill it via staging + vkCmdCopyBuffer.
   void init_device_local_with_staging(Context const& ctx,
                                       Upload& uploader,
